@@ -607,3 +607,25 @@ func TestSelect_StaleStatsClearedWhenNothingEligible(t *testing.T) {
 		t.Errorf("LastDirSummary = %q after a cycle that queried no directory, want %q", got, "-")
 	}
 }
+
+func TestFilterEligible_CompleteUnclaimedDropWithAutoClaimOff(t *testing.T) {
+	end := testNow.Add(48 * time.Hour)
+	single := twitch.DropCampaign{ID: "single", Status: "ACTIVE", IsAccountConnected: true, EndAt: end,
+		Drops: []twitch.TimeBasedDrop{{ID: "d", RequiredMinutesWatched: 120, CurrentMinutesWatched: 120, DropInstanceID: "x"}}}
+	tiers := twitch.DropCampaign{ID: "tiers", Status: "ACTIVE", IsAccountConnected: true, EndAt: end,
+		Drops: []twitch.TimeBasedDrop{
+			{ID: "t1", RequiredMinutesWatched: 60, CurrentMinutesWatched: 60, DropInstanceID: "x"},
+			{ID: "t2", RequiredMinutesWatched: 120, CurrentMinutesWatched: 77},
+		}}
+
+	off := newTestSelector(&config.Config{AutoClaim: false})
+	out := off.filterEligibleCampaigns([]twitch.DropCampaign{single, tiers})
+	if len(out) != 1 || out[0].ID != "tiers" {
+		t.Fatalf("auto_claim off: only the campaign with a still-earnable tier may stay, got %+v", out)
+	}
+
+	on := newTestSelector(&config.Config{AutoClaim: true})
+	if got := on.filterEligibleCampaigns([]twitch.DropCampaign{single, tiers}); len(got) != 2 {
+		t.Fatalf("auto_claim on: a complete drop must stay eligible for claim retry, got %d", len(got))
+	}
+}
