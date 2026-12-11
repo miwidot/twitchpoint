@@ -200,11 +200,21 @@ func (s *Selector) filterEligibleCampaigns(campaigns []twitch.DropCampaign) []tw
 		// and Twitch refuses to credit, leaving the bot blind-
 		// heartbeating until the silent-pick threshold trips.
 		hasWatchable := false
+		autoClaim := s.cfg.GetAutoClaim()
 		for _, d := range c.Drops {
-			if d.IsEarnable(now, c.Drops) {
-				hasWatchable = true
-				break
+			if !d.IsEarnable(now, c.Drops) {
+				continue
 			}
+			// With auto_claim off the user claims by hand (e.g. later,
+			// within Twitch's claim window): a complete but unclaimed
+			// drop has nothing left to earn, so it must not keep its
+			// campaign in the pool. With auto_claim on it stays eligible
+			// so a failed claim is retried (TestAutoClaim_FailedClaimDoesNotMutate).
+			if !autoClaim && d.IsComplete() {
+				continue
+			}
+			hasWatchable = true
+			break
 		}
 		if !hasWatchable {
 			logWantedReject(c, "no_earnable")
