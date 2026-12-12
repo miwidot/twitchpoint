@@ -112,3 +112,27 @@ func TestStallTracker_LastPickCampaignID(t *testing.T) {
 		t.Errorf("after clear LastPickCampaignID = %q, want \"\"", got)
 	}
 }
+
+func TestStallTracker_CompleteUnclaimedTierIsSkipped(t *testing.T) {
+	// Multi-tier campaign: tier 1 complete but not claimed (auto_claim
+	// off), tier 2 still being credited. The tracker must measure tier 2.
+	camp := func(tier2 int) []twitch.DropCampaign {
+		return []twitch.DropCampaign{{
+			ID: "c1",
+			Drops: []twitch.TimeBasedDrop{
+				{ID: "d1", RequiredMinutesWatched: 60, CurrentMinutesWatched: 60, DropInstanceID: "x"},
+				{ID: "d2", RequiredMinutesWatched: 120, CurrentMinutesWatched: tier2},
+			},
+		}}
+	}
+	s := NewStallTracker(nil)
+	pick := &PoolEntry{ChannelID: "ch1", Campaigns: []CampaignRef{{ID: "c1"}}}
+	s.SnapshotPick(pick, camp(74))
+	s.Apply(camp(77))
+	if _, in := s.ActiveSkipSet()["ch1"]; in {
+		t.Fatal("tier 2 advanced; the complete unclaimed tier 1 must not count as a stall")
+	}
+	if s.lastPickProgress != 74 {
+		t.Fatalf("baseline must come from tier 2, got %d", s.lastPickProgress)
+	}
+}
