@@ -21,6 +21,16 @@
 
 set -euo pipefail
 
+# Bash reads a script as it runs, and `git pull` below may rewrite this very
+# file. Run from a private copy so an update to the script can't corrupt
+# the run that pulled it.
+if [ -z "${PI_UPDATE_COPY:-}" ]; then
+  tmp="$(mktemp /tmp/pi-update.XXXXXX.sh)"
+  cp "$0" "$tmp"
+  PI_UPDATE_COPY="$tmp" exec bash "$tmp" "$@"
+fi
+trap 'rm -f "$PI_UPDATE_COPY"' EXIT
+
 SRC="${SRC:-$HOME/twitchpoint-src}"
 BIN="${BIN:-$HOME/twitchpoint-linux-arm64}"
 SERVICE="${SERVICE:-twitchpoint}"
