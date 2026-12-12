@@ -1,3 +1,36 @@
+== 2026-12-13 02:25 == Release v2.6.1 ==
+
+Bugfix release on top of v2.6.0. Version string 2.6.0 -> 2.6.1 in
+cmd/twitchpoint/main.go (also the single source the Windows installer
+reads its -DVERSION from).
+
+Contains one change, PR #31 by XRay205: a drop whose watch time is
+complete but which is still unclaimed is no longer treated as "in play".
+
+  internal/drops/selector.go
+    With auto_claim off (user claims by hand inside Twitch's claim
+    window) a complete drop no longer keeps its campaign eligible. A
+    single-tier campaign therefore leaves the pool instead of making the
+    miner watch a channel that cannot credit anything anymore. With
+    auto_claim on the behaviour is unchanged on purpose: the campaign
+    stays eligible so a failed claim is retried.
+
+  internal/drops/stall.go
+    SnapshotPick and Apply now skip complete drops in both modes, not
+    just claimed ones. A complete drop can never advance again, so
+    measuring it made every pick of a multi-tier campaign look stalled
+    and earned the channel a 30-minute cooldown each cycle while the
+    next tier was in fact being credited. Observed on an Escape from
+    Tarkov campaign with tier 1 at 60/60 and tier 2 progressing: three
+    channels in a row got "no credit ... progress stuck at 60/60" and
+    the credit ramp-up was paid again on each switch.
+
+Claiming itself (autoClaimWith on the inventory) is untouched.
+
+Tests added by the PR: TestFilterEligible_CompleteUnclaimedDropWithAutoClaimOff
+and TestStallTracker_CompleteUnclaimedTierIsSkipped. go vet ./... and
+go test ./... verified green locally before the merge.
+
 == 2026-11-17 23:53 == Release v2.6.0 (stable, out of beta) ==
 
 Promotes the 2.6.0 beta line to a stable release. Version string
