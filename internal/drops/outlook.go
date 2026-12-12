@@ -59,6 +59,7 @@ func CampaignOutlook(c twitch.DropCampaign, liveDropID string, liveProgress int,
 	var out Outlook
 
 	byID := make(map[string]twitch.TimeBasedDrop, len(c.Drops))
+	done := 0 // claimed, or complete but not claimed yet (auto_claim off)
 	for _, d := range c.Drops {
 		byID[d.ID] = d
 		if d.RequiredMinutesWatched <= 0 {
@@ -68,15 +69,20 @@ func CampaignOutlook(c twitch.DropCampaign, liveDropID string, liveProgress int,
 		if d.IsClaimed {
 			out.Claimed++
 		}
+		if d.IsClaimed || d.IsComplete() {
+			done++
+		}
 	}
-	out.Position = out.Claimed + 1
+	out.Position = done + 1
 	if out.Position > out.Total {
 		out.Position = out.Total
 	}
 
 	gated := func(d twitch.TimeBasedDrop) bool {
 		for _, pid := range d.PreconditionDrops {
-			if p, ok := byID[pid]; ok && !p.IsClaimed {
+			// A complete-but-unclaimed precondition no longer holds the
+			// next tier back: Twitch credits it (see upstream v2.6.1).
+			if p, ok := byID[pid]; ok && !p.IsClaimed && !p.IsComplete() {
 				return true
 			}
 		}
@@ -185,11 +191,23 @@ func CampaignOutlook(c twitch.DropCampaign, liveDropID string, liveProgress int,
 	})
 
 	// The drop being credited right now is the live one when we know it,
-	// otherwise the one that will finish first.
-	cur := 0
+	// otherwise the one that will finish first. A complete-but-unclaimed
+	// drop (auto_claim off) can't be credited anymore, so it is never the
+	// current one while an unfinished drop is left; the live id can still
+	// point at it until the websocket reports the next tier.
+	cur := -1
 	if liveDropID != "" {
 		for i := range open {
-			if open[i].ID == liveDropID {
+			if open[i].ID == liveDropID && open[i].Progress < open[i].Required {
+				cur = i
+				break
+			}
+		}
+	}
+	if cur < 0 {
+		cur = 0
+		for i := range open {
+			if open[i].Progress < open[i].Required {
 				cur = i
 				break
 			}

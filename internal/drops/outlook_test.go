@@ -87,3 +87,33 @@ func TestCampaignOutlookUnreachableAndDone(t *testing.T) {
 		t.Fatalf("finished campaign: got %+v", o)
 	}
 }
+
+// auto_claim off: tier 1 is complete but unclaimed and tier 2 is being
+// credited. The deck must show tier 2, not tier 1 stuck at 100%.
+func TestCampaignOutlookCompleteUnclaimedTier(t *testing.T) {
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	c := twitch.DropCampaign{
+		ID:    "c4",
+		EndAt: now.Add(48 * time.Hour),
+		Drops: []twitch.TimeBasedDrop{
+			{ID: "t1", RequiredMinutesWatched: 60, CurrentMinutesWatched: 60, DropInstanceID: "x"},
+			{ID: "t2", RequiredMinutesWatched: 120, CurrentMinutesWatched: 77, PreconditionDrops: []string{"t1"}},
+		},
+	}
+	for _, live := range []string{"", "t1"} {
+		o := CampaignOutlook(c, live, 60, now)
+		if o.Current == nil || o.Current.ID != "t2" || o.Current.Progress != 77 {
+			t.Fatalf("live=%q current = %+v, want t2 at 77", live, o.Current)
+		}
+		if o.Position != 2 || o.Claimed != 0 {
+			t.Fatalf("live=%q position = %d claimed %d, want 2 and 0", live, o.Position, o.Claimed)
+		}
+		if o.RemainingMinutes != 43 {
+			t.Fatalf("live=%q remaining = %d, want 43", live, o.RemainingMinutes)
+		}
+	}
+	// Live progress on t2 is applied now that t1 no longer gates it.
+	if o := CampaignOutlook(c, "t2", 80, now); o.Current.Progress != 80 || o.RemainingMinutes != 40 {
+		t.Fatalf("live t2 = %+v remaining %d, want 80 and 40", o.Current, o.RemainingMinutes)
+	}
+}
