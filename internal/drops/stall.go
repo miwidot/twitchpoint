@@ -83,7 +83,11 @@ func (s *StallTracker) SnapshotPick(pick *PoolEntry, campaigns []twitch.DropCamp
 			continue
 		}
 		for _, d := range c.Drops {
-			if d.RequiredMinutesWatched <= 0 || d.IsClaimed {
+			// Skip claimed AND complete-but-unclaimed drops: the latter
+			// (auto_claim off) never move again, and measuring them made
+			// every pick of a multi-tier campaign look stalled while the
+			// next tier was being credited.
+			if d.RequiredMinutesWatched <= 0 || d.IsClaimed || d.IsComplete() {
 				continue
 			}
 			progress = d.CurrentMinutesWatched
@@ -121,7 +125,7 @@ func (s *StallTracker) Apply(campaigns []twitch.DropCampaign) {
 			if d.RequiredMinutesWatched <= 0 {
 				continue
 			}
-			if d.IsClaimed {
+			if d.IsClaimed || d.IsComplete() {
 				continue
 			}
 			currentProgress = d.CurrentMinutesWatched
