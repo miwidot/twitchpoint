@@ -17,7 +17,7 @@
 #   --skip-tests  don't run `go test ./...` before building
 #   --force       deploy even if this commit is already deployed
 #
-# Override paths with env vars: SRC, BIN, SERVICE, GO, URL, HEALTH_TIMEOUT.
+# Override paths with env vars: SRC, BIN, SERVICE, GO, CONFIG, URL, HEALTH_TIMEOUT.
 
 set -euo pipefail
 
@@ -35,7 +35,8 @@ SRC="${SRC:-$HOME/twitchpoint-src}"
 BIN="${BIN:-$HOME/twitchpoint-linux-arm64}"
 SERVICE="${SERVICE:-twitchpoint}"
 GO="${GO:-/usr/local/go/bin/go}"
-URL="${URL:-http://127.0.0.1:8080/api/streamdeck}"
+CONFIG="${CONFIG:-$HOME/config.json}"
+URL="${URL:-}"   # default: worked out from web_bind/web_port in $CONFIG
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-90}"
 UPSTREAM_URL="https://github.com/miwidot/twitchpoint.git"
 KEEP_BACKUPS=5
@@ -66,6 +67,17 @@ systemctl cat "$SERVICE" >/dev/null 2>&1 || die "systemd service '$SERVICE' not 
 [ -d "$SRC/.git" ] || die "No git clone at $SRC."
 [ -f "$BIN" ] || die "Current binary $BIN not found."
 command -v curl >/dev/null || die "curl is not installed (sudo apt install curl)."
+
+# Health-check URL: the web server listens on web_bind:web_port from config.json
+# (on this Pi that's the LAN IP, not 127.0.0.1).
+if [ -z "$URL" ]; then
+  cfg_val() { [ -f "$CONFIG" ] && grep -o "\"$1\"[[:space:]]*:[[:space:]]*[^,}]*" "$CONFIG" | head -n1 | sed 's/^[^:]*:[[:space:]]*//; s/"//g; s/[[:space:]]*$//'; }
+  WEB_BIND="$(cfg_val web_bind || true)"
+  WEB_PORT="$(cfg_val web_port || true)"
+  case "$WEB_BIND" in ""|0.0.0.0|"::"|"[::]") WEB_BIND=127.0.0.1 ;; esac
+  case "$WEB_PORT" in ""|0|*[!0-9]*) WEB_PORT=8080 ;; esac
+  URL="http://$WEB_BIND:$WEB_PORT/api/streamdeck"
+fi
 
 sudo -v || die "sudo is needed to restart the service."
 
@@ -132,16 +144,23 @@ say "Backing up current binary to $BACKUP"
 cp -p "$BIN" "$BACKUP"
 
 health_ok() {
-  local deadline=$((SECONDS + HEALTH_TIMEOUT)) body
+  local deadline=$((SECONDS + HEALTH_TIMEOUT)) body="" err=""
   while [ "$SECONDS" -lt "$deadline" ]; do
     if systemctl is-active --quiet "$SERVICE"; then
-      body="$(curl -fsS -m 5 "$URL" 2>/dev/null || true)"
-      if [ -n "$body" ] && printf '%s' "$body" | grep -q "\"version\":\"$1\""; then
-        return 0
+      if body="$(curl -fsS -m 5 "$URL" 2>&1)"; then
+        if printf '%s' "$body" | grep -q "\"version\":\"$1\""; then
+          return 0
+        fi
+        err="answered, but not with version $1: ${body:0:200}"
+      else
+        err="$body"
       fi
+    else
+      err="service is not active"
     fi
     sleep 3
   done
+  echo "Last health-check result for $URL: $err" >&2
   return 1
 }
 
