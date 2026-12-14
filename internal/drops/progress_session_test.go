@@ -3,6 +3,7 @@ package drops
 import (
 	"testing"
 
+	"github.com/miwi/twitchpoint/internal/channels"
 	"github.com/miwi/twitchpoint/internal/config"
 	"github.com/miwi/twitchpoint/internal/twitch"
 )
@@ -83,5 +84,48 @@ func TestApplyProgressUpdate_SiblingSessionKeepsRowRequired(t *testing.T) {
 	assertConsistent(t, row)
 	if row.Required != 660 || row.Progress != 648 || row.DropName != "Silver Drop 2" {
 		t.Fatalf("row corrupted by sibling session: %+v", row)
+	}
+}
+
+// Rocket League "Drop Rush": a websocket event for a sibling campaign's drop
+// (8584 min on another drop) must not be painted onto the channel that is
+// farming the picked 60-min campaign.
+func TestApplyProgressUpdate_SiblingEventLeavesPickedChannelAlone(t *testing.T) {
+	reg := channels.New()
+	ch := channels.NewState("kaydop", "kaydop", "ch1")
+	ch.SetDropInfo("Nemesis (Random)", 12, 60)
+	reg.Add(ch)
+
+	stall := NewStallTracker(func(string, ...interface{}) {})
+	stall.lastPickCampaignID = "drop-rush"
+
+	s := &Service{
+		cfg:           &config.Config{},
+		log:           func(string, ...interface{}) {},
+		writeLogFile:  func(string) {},
+		channels:      reg,
+		Stall:         stall,
+		currentPickID: "ch1",
+		campaignCache: map[string]twitch.DropCampaign{
+			"drop-rush": {ID: "drop-rush", Drops: []twitch.TimeBasedDrop{{ID: "nemesis", RequiredMinutesWatched: 60}}},
+			"sibling":   {ID: "sibling", Drops: []twitch.TimeBasedDrop{{ID: "long", RequiredMinutesWatched: 9000}}},
+		},
+		activeDrops: []ActiveDrop{
+			{CampaignID: "drop-rush", DropName: "Nemesis (Random)", Progress: 12, Required: 60},
+			{CampaignID: "sibling", DropName: "Long", Progress: 8500, Required: 9000},
+		},
+	}
+
+	s.ApplyProgressUpdate(twitch.DropProgressData{CampaignID: "sibling", DropID: "long", CurrentMinutesWatched: 8584, RequiredMinutesWatched: 9000})
+
+	snap := ch.Snapshot()
+	if snap.DropProgress != 12 || snap.DropRequired != 60 || snap.DropName != "Nemesis (Random)" {
+		t.Fatalf("picked channel overwritten by sibling event: %d/%d %q", snap.DropProgress, snap.DropRequired, snap.DropName)
+	}
+	if s.activeDrops[0].Progress != 12 {
+		t.Fatalf("picked row overwritten: %+v", s.activeDrops[0])
+	}
+	if s.activeDrops[1].Progress != 8584 {
+		t.Fatalf("sibling row should still update: %+v", s.activeDrops[1])
 	}
 }

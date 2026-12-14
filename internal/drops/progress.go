@@ -102,10 +102,23 @@ func (s *Service) PollProgressOnce() {
 
 	owned := s.campaignOwnsDrop(pickedCampID, session.DropID)
 	progress, done := progressFromSession(pickedCampID, session, owned)
-	s.ApplyProgressUpdate(progress)
-	if !owned && s.writeLogFile != nil {
-		s.writeLogFile(fmt.Sprintf("[Drops/Poll] session drop %s is not part of campaign %s — minutes applied, completion check skipped",
-			session.DropID, pickedCampID))
+	if owned {
+		s.ApplyProgressUpdate(progress)
+	} else {
+		// The session's minutes belong to a sibling campaign's drop, not
+		// the pick's: on Rocket League "Drop Rush" the session reported
+		// 8584 minutes while the picked drop needs 60. Writing them onto
+		// the pick's row showed 8584/60 (100%, 0 min left) and pushed the
+		// Stream Deck outlook to "done". Keep the pick's progress from the
+		// inventory; only record that the channel is alive so the
+		// silent-pick re-pick doesn't fire.
+		s.mu.Lock()
+		s.lastProgressUpdate = time.Now()
+		s.mu.Unlock()
+		if s.writeLogFile != nil {
+			s.writeLogFile(fmt.Sprintf("[Drops/Poll] session drop %s (%d/%d min) is not part of campaign %s — ignored",
+				session.DropID, session.CurrentMinutesWatched, session.RequiredMinutesWatched, pickedCampID))
+		}
 	}
 
 	// When poll says the current drop is at 100%, do TWO things:
@@ -286,6 +299,14 @@ func (s *Service) ApplyProgressUpdate(data twitch.DropProgressData) {
 		s.mu.RLock()
 		pickedCh := s.currentPickID
 		s.mu.RUnlock()
+		// A websocket event can be for a sibling campaign's drop (resolved
+		// via LookupCampaignByDropID); don't paint its minutes onto the
+		// channel that is farming a different campaign.
+		if s.Stall != nil {
+			if pc := s.Stall.LastPickCampaignID(); pc != "" && pc != data.CampaignID {
+				pickedCh = ""
+			}
+		}
 		if pickedCh != "" {
 			if ch, ok := s.channels.Get(pickedCh); ok {
 				snap := ch.Snapshot()
