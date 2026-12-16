@@ -140,3 +140,16 @@ test("every language translates every key", async () => {
 	const keys = Object.keys(RUNTIME.de).sort();
 	for (const [lang, table] of Object.entries(RUNTIME)) assert.deepEqual(Object.keys(table).sort(), keys, lang);
 });
+
+test("watching key shows the streak count in the corner only when a streak is running", () => {
+	const withStreak = (n: number | null | undefined): Summary => ({ ...summary, watching: { ...summary.watching!, streak_count: n } });
+	assert.equal(faceFor("watching", withStreak(12)).badge, "12");
+	assert.equal(faceFor("watching", withStreak(0)).badge, undefined);
+	assert.equal(faceFor("watching", withStreak(null)).badge, undefined);
+	assert.equal(faceFor("watching", withStreak(undefined)).badge, undefined);
+
+	const svg = renderKey(faceFor("watching", withStreak(12)));
+	assert.match(svg, />12<\/text>/);
+	assert.match(svg, /text-anchor="start">WATCHING</);
+	assert.doesNotMatch(renderKey(faceFor("watching", summary)), /<path/);
+});

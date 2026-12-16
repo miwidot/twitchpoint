@@ -58,6 +58,15 @@ type State struct {
 	// Reset when a new broadcast begins (see resetStreamWatchLocked).
 	StreamWatched time.Duration
 
+	// Watch-streak COUNT as Twitch reports it (RewardList GQL). Separate
+	// from the hunt above: that decides whether to watch, this is only
+	// shown. StreakCountKnown is false until a fetch returned a milestone,
+	// so the UI can leave the cell blank instead of printing a fake 0.
+	// StreakCountAt is when it was last fetched (success or "none").
+	StreakCount      int
+	StreakCountKnown bool
+	StreakCountAt    time.Time
+
 	// Drops
 	HasActiveDrop bool
 	DropName      string
@@ -245,6 +254,16 @@ func (s *State) MarkStreakClaimed() {
 	s.StreakClaimedAt = time.Now()
 }
 
+// SetStreakCount records a watch-streak fetch. known=false means Twitch
+// has no streak for this viewer on this channel.
+func (s *State) SetStreakCount(count int, known bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.StreakCount = count
+	s.StreakCountKnown = known
+	s.StreakCountAt = time.Now()
+}
+
 // SetBalance sets the points balance.
 func (s *State) SetBalance(balance int) {
 	s.mu.Lock()
@@ -305,6 +324,10 @@ type Snapshot struct {
 	// including any slice in progress at snapshot time.
 	StreamWatched time.Duration
 
+	StreakCount      int
+	StreakCountKnown bool
+	StreakCountAt    time.Time
+
 	// Drops
 	HasActiveDrop bool
 	DropName      string
@@ -339,6 +362,9 @@ func (s *State) Snapshot() Snapshot {
 		WatchingSince:       s.WatchingSince,
 		StreakClaimedAt:     s.StreakClaimedAt,
 		StreamWatched:       s.streamWatchedLocked(),
+		StreakCount:         s.StreakCount,
+		StreakCountKnown:    s.StreakCountKnown,
+		StreakCountAt:       s.StreakCountAt,
 		HasActiveDrop:       s.HasActiveDrop,
 		DropName:            s.DropName,
 		DropProgress:        s.DropProgress,

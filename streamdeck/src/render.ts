@@ -9,6 +9,7 @@ export type KeyFace = {
 	sub?: string; // footer line
 	progress?: number; // 0..1, draws a bar above the footer
 	tone?: "normal" | "warn" | "muted" | "error";
+	badge?: string; // watch-streak count, drawn with a flame in the top-right corner
 };
 
 const SIZE = 144;
@@ -21,6 +22,7 @@ const COLORS = {
 	warn: "#f59e0b",
 	error: "#ef4444",
 	muted: "#71717a",
+	flame: "#ff7a1a",
 };
 
 export function escapeXml(s: string): string {
@@ -175,18 +177,46 @@ function layoutValue(value: string, bandHeight: number): { size: number; lines: 
 	return { size: MIN_SIZE, lines: cutToWidth(value, MIN_SIZE, MAX_TEXT_WIDTH, maxLines) };
 }
 
-/** Header line: shrinks (and drops letter-spacing) until it fits the key. */
-function labelSvg(label: string): string {
+/**
+ * Header line: shrinks (and drops letter-spacing) until it fits the key.
+ * With a badge in the corner the header moves left and gets the room that
+ * is left over, so the two never overlap.
+ */
+function labelSvg(label: string, reserveRight = 0): string {
 	const text = label.toUpperCase();
 	const n = [...text].length;
+	const maxWidth = MAX_TEXT_WIDTH - reserveRight;
 	let size = 15;
 	let spacing = 1.5;
 	const width = () => textWidth(text, size) + spacing * (n - 1);
-	while (width() > MAX_TEXT_WIDTH && size > 10) {
+	while (width() > maxWidth && size > 10) {
 		if (spacing > 0) spacing = Math.max(0, spacing - 0.5);
 		else size -= 1;
 	}
-	return `<text x="72" y="24" font-size="${size}" font-weight="700" letter-spacing="${spacing}" fill="${COLORS.label}" text-anchor="middle">${escapeXml(text)}</text>`;
+	const x = reserveRight ? 7 : 72;
+	const anchor = reserveRight ? "start" : "middle";
+	return `<text x="${x}" y="24" font-size="${size}" font-weight="700" letter-spacing="${spacing}" fill="${COLORS.label}" text-anchor="${anchor}">${escapeXml(text)}</text>`;
+}
+
+const BADGE_SIZE = 17;
+const FLAME_W = 11;
+
+/** Width the corner badge takes, including the gap before the header. */
+function badgeWidth(badge: string): number {
+	return FLAME_W + 3 + textWidth(badge, BADGE_SIZE) + 6;
+}
+
+/** Flame + number, right-aligned in the header row. */
+function badgeSvg(badge: string): string {
+	const right = 138;
+	const numW = textWidth(badge, BADGE_SIZE);
+	const fx = right - numW - 3 - FLAME_W; // flame's left edge
+	// 11x15 flame, baseline aligned with the header text.
+	const flame =
+		`<path transform="translate(${fx.toFixed(1)} 10)" fill="${COLORS.flame}" ` +
+		`d="M5.5 0C6.5 3 11 5.5 11 9.5A5.5 5.5 0 0 1 0 9.5C0 7 1.6 5.6 2.6 4.4C2.8 6 3.6 7 4.6 7.4C4.2 4.6 4.6 2.2 5.5 0Z"/>`;
+	const num = `<text x="${right}" y="24" font-size="${BADGE_SIZE}" font-weight="700" fill="${COLORS.text}" text-anchor="end">${escapeXml(badge)}</text>`;
+	return flame + num;
 }
 
 export function renderKey(face: KeyFace): string {
@@ -226,7 +256,7 @@ export function renderKey(face: KeyFace): string {
 		`<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}" font-family="Arial, Helvetica, sans-serif">` +
 		`<rect width="${SIZE}" height="${SIZE}" fill="${COLORS.bg}"/>` +
 		`<rect width="${SIZE}" height="4" fill="${tone === "error" ? COLORS.error : COLORS.accent}"/>` +
-		labelSvg(face.label) +
+		(face.badge ? labelSvg(face.label, badgeWidth(face.badge)) + badgeSvg(face.badge) : labelSvg(face.label)) +
 		text +
 		bar +
 		sub +

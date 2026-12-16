@@ -1067,3 +1067,105 @@ func getInt(m map[string]interface{}, key string) int {
 	}
 	return 0
 }
+
+// rewardListHash is the persisted query Twitch's own web client uses for
+// the channel-points reward popover, which is also where it reads the
+// viewer's watch streak. There is no raw-query equivalent we know of, and
+// the streak is not in Helix. Taken from Twitch-Channel-Points-Miner-v3
+// (zarmstrong fork, PR 349, merged 2026-11-21), which reported it
+// answering under the TV Client-ID. Twitch rotates these hashes without
+// notice; when it does, every call fails with PersistedQueryNotFound and
+// the streak count simply goes unknown again.
+const rewardListHash = "0b1471876d7647993731b9e3c6a13bf304c67fb31d07f06a945d42286ee377c4"
+
+// WatchStreak is the viewer's watch streak on one channel as Twitch
+// reports it.
+//
+// Known is false when Twitch returned no milestone at all (the viewer has
+// never had a streak there, or the channel has none). That is different
+// from Count 0, which Twitch sends for a streak that ended.
+type WatchStreak struct {
+	Known      bool
+	Count      int
+	AchievedAt time.Time // when the count last went up
+	ExpiresAt  time.Time // zero if Twitch sent none
+}
+
+// GetWatchStreak reads the viewer's watch streak on a channel.
+//
+// The count comes from watchStreakMilestone.value. That this is the same
+// number twitch.tv shows as "N streams in a row" is an inference: the field
+// starts at "0", goes to "1" on the first bonus of a new streak (seen live
+// by the PR above) and is a decimal string. Verify one channel against the
+// website before trusting it.
+func (g *GQLClient) GetWatchStreak(channelID string) (WatchStreak, error) {
+	req := &GQLRequest{
+		OperationName: "RewardList",
+		Variables: map[string]interface{}{
+			"channelID":                        channelID,
+			"shouldIncludeAllSuspendedStreaks": false,
+		},
+		Extensions: &GQLExtensions{
+			PersistedQuery: &PersistedQuery{Version: 1, SHA256Hash: rewardListHash},
+		},
+	}
+	resp, err := g.do(req)
+	if err != nil {
+		return WatchStreak{}, fmt.Errorf("watch streak for %s: %w", channelID, err)
+	}
+	ws, err := parseWatchStreak(resp.Data)
+	if err != nil {
+		return WatchStreak{}, fmt.Errorf("watch streak for %s: %w", channelID, err)
+	}
+	return ws, nil
+}
+
+// parseWatchStreak walks
+// channel.self.watchStreakMilestone.{expiresAt, watchStreakMilestone.{value, achievementTimestamp}}.
+// Split out so the shape can be tested without a network call.
+//
+// A missing channel or self is an error (bad ID, or the token is not
+// accepted), because reporting those as "no streak" would hide a broken
+// fetch behind a plausible blank.
+func parseWatchStreak(data map[string]interface{}) (WatchStreak, error) {
+	ch, ok := data["channel"].(map[string]interface{})
+	if !ok {
+		return WatchStreak{}, fmt.Errorf("no channel object in response (unknown ID, or the schema moved)")
+	}
+	self, ok := ch["self"].(map[string]interface{})
+	if !ok {
+		return WatchStreak{}, fmt.Errorf("channel has no viewer context (self is null)")
+	}
+	outer, ok := self["watchStreakMilestone"].(map[string]interface{})
+	if !ok {
+		return WatchStreak{}, nil // never had a streak here
+	}
+	inner, ok := outer["watchStreakMilestone"].(map[string]interface{})
+	if !ok {
+		return WatchStreak{}, nil
+	}
+
+	var ws WatchStreak
+	switch v := inner["value"].(type) {
+	case string:
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return WatchStreak{}, fmt.Errorf("streak value %q is not a number", v)
+		}
+		ws.Count = n
+	case float64:
+		ws.Count = int(v)
+	case nil:
+		return WatchStreak{}, nil
+	default:
+		return WatchStreak{}, fmt.Errorf("streak value has unexpected type %T", v)
+	}
+	ws.Known = true
+	if s, ok := inner["achievementTimestamp"].(string); ok {
+		ws.AchievedAt, _ = time.Parse(time.RFC3339, s)
+	}
+	if s, ok := outer["expiresAt"].(string); ok {
+		ws.ExpiresAt, _ = time.Parse(time.RFC3339, s)
+	}
+	return ws, nil
+}

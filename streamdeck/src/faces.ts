@@ -31,7 +31,14 @@ export function faceFor(field: Field, s: Summary, now: Date = new Date()): KeyFa
 		case "watching": {
 			const w = s.watching;
 			if (!w) return { label, value: t("Nobody"), tone: "muted" };
-			return { label, value: w.display_name, sub: w.game || undefined };
+			const streak = w.streak_count;
+			return {
+				label,
+				value: w.display_name,
+				sub: w.game || undefined,
+				// Only a running streak earns the corner; 0 and unknown stay clean.
+				badge: typeof streak === "number" && streak > 0 ? String(streak) : undefined,
+			};
 		}
 		case "drop-progress": {
 			if (!d) return noDrop;

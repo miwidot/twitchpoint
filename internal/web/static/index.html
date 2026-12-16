@@ -313,6 +313,19 @@
         .streak-rail { height: 2px; background: var(--rule); overflow: hidden; }
         .streak-rail > i { display: block; height: 100%; background: var(--accent); }
 
+        /* Watch-streak count next to the channel name: Twitch's own
+           "N streams in a row". Hidden while unknown; dim when 0. */
+        .streak-count {
+            margin-left: 8px;
+            font-size: 11px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            color: var(--accent);
+            vertical-align: middle;
+            white-space: nowrap;
+        }
+        .streak-count.zero { color: var(--text-dim); font-weight: 400; }
+
         .num { font-variant-numeric: tabular-nums; color: var(--text); }
         .num.pos { color: var(--live); }
         .num.muted { color: var(--text-dim); }
@@ -1131,6 +1144,19 @@
             return (n/1000000).toFixed(2).replace(/\.0+$/, '') + 'M';
         }
 
+        // Watch-streak count from Twitch, shown right of the channel name.
+        // null = not fetched yet or no streak on record: show nothing rather
+        // than a 0 we don't actually know.
+        function streakCountBadge(n) {
+            if (n == null) return null;
+            return el('span', {
+                class: 'streak-count' + (n === 0 ? ' zero' : ''),
+                title: n === 0 ? 'No watch streak running on this channel'
+                               : 'Watch streak: ' + n + ' streams in a row (as reported by Twitch)',
+                text: '\u{1F525}' + n,
+            });
+        }
+
         // ─── Render: channels table ──────────────────────────────
         function renderChannels() {
             const body = $('#channels-body');
@@ -1207,7 +1233,9 @@
 
                 const tr = el('tr', { data: { login: c.login } },
                     el('td', null, el('span', { class: 'pri-tag ' + priClass, text: priLabel })),
-                    el('td', null, el('span', { class: 'ch-name' + (c.is_online ? '' : ' offline') }, twitchLink(c.login, c.display_name))),
+                    el('td', null,
+                        el('span', { class: 'ch-name' + (c.is_online ? '' : ' offline') }, twitchLink(c.login, c.display_name)),
+                        streakCountBadge(c.streak_count)),
                     el('td', null, el('span', { class: 'status-cell' },
                         el('span', { class: 'status-dot ' + statusClass }),
                         el('span', { class: 'status-text', text: statusLabel })
