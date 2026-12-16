@@ -14,7 +14,7 @@
 		"demo:build": "node scripts/demo/build.mjs"
 	},
 	"dependencies": {
-		"@elgato/streamdeck": "3.0.6"
+		"@elgato/streamdeck": "3.0.8"
 	},
 	"devDependencies": {
 		"@elgato/cli": "1.10.5",
