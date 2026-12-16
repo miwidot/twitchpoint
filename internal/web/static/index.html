@@ -313,11 +313,10 @@
         .streak-rail { height: 2px; background: var(--rule); overflow: hidden; }
         .streak-rail > i { display: block; height: 100%; background: var(--accent); }
 
-        /* Watch-streak count next to the channel name: Twitch's own
+        /* Watch-streak count column (right of Claims): Twitch's own
            "N streams in a row". Hidden while unknown; dim when 0. */
         .streak-count {
-            margin-left: 8px;
-            font-size: 11px;
+            font-size: 12px;
             font-weight: 600;
             font-variant-numeric: tabular-nums;
             color: var(--accent);
@@ -811,10 +810,11 @@
                                     <th>Channel</th>
                                     <th style="width:100px">Status</th>
                                     <th>Game</th>
-                                    <th style="width:110px">Streak</th>
+                                    <th style="width:110px" title="This broadcast's watch-streak bonus hunt">Bonus</th>
                                     <th class="r" style="width:90px">Balance</th>
                                     <th class="r" style="width:80px">Earned</th>
                                     <th class="r" style="width:60px">Claims</th>
+                                    <th class="r" style="width:70px" title="Watch streak, as reported by Twitch">Streak</th>
                                     <th class="r" style="width:90px"></th>
                                 </tr>
                             </thead>
@@ -1144,11 +1144,11 @@
             return (n/1000000).toFixed(2).replace(/\.0+$/, '') + 'M';
         }
 
-        // Watch-streak count from Twitch, shown right of the channel name.
-        // null = not fetched yet or no streak on record: show nothing rather
-        // than a 0 we don't actually know.
+        // Watch-streak count from Twitch, in its own column right of Claims.
+        // null = not fetched yet or no streak on record: a dash rather than
+        // a 0 we don't actually know.
         function streakCountBadge(n) {
-            if (n == null) return null;
+            if (n == null) return el('span', { class: 'num muted', text: '\u2014' });
             return el('span', {
                 class: 'streak-count' + (n === 0 ? ' zero' : ''),
                 title: n === 0 ? 'No watch streak running on this channel'
@@ -1172,7 +1172,7 @@
 
             if (list.length === 0) {
                 const tr = el('tr', null,
-                    el('td', { colspan: '9', style: 'padding:24px;text-align:center;color:var(--text-dim)', text: 'no channels — press N to add one' })
+                    el('td', { colspan: '10', style: 'padding:24px;text-align:center;color:var(--text-dim)', text: 'no channels — press N to add one' })
                 );
                 body.appendChild(tr);
                 $('#streams-meta').textContent = '0';
@@ -1233,9 +1233,7 @@
 
                 const tr = el('tr', { data: { login: c.login } },
                     el('td', null, el('span', { class: 'pri-tag ' + priClass, text: priLabel })),
-                    el('td', null,
-                        el('span', { class: 'ch-name' + (c.is_online ? '' : ' offline') }, twitchLink(c.login, c.display_name)),
-                        streakCountBadge(c.streak_count)),
+                    el('td', null, el('span', { class: 'ch-name' + (c.is_online ? '' : ' offline') }, twitchLink(c.login, c.display_name))),
                     el('td', null, el('span', { class: 'status-cell' },
                         el('span', { class: 'status-dot ' + statusClass }),
                         el('span', { class: 'status-text', text: statusLabel })
@@ -1247,6 +1245,7 @@
                     el('td', { class: 'r' }, c.claims > 0
                         ? el('span', { class: 'num', text: String(c.claims) })
                         : el('span', { class: 'num muted', text: '—' })),
+                    el('td', { class: 'r' }, streakCountBadge(c.streak_count)),
                     el('td', { class: 'r' },
                         el('div', { class: 'row-actions' },
                             el('button', {
