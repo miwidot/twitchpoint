@@ -14,6 +14,14 @@ const LABELS: Record<Field, string> = {
 	"next-game": "Next game",
 };
 
+/**
+ * Whether a key with the Prime highlight turned on should show it. Only on
+ * fresh data: an offline server says nothing about the credit.
+ */
+export function primeReady(s: Summary | undefined): boolean {
+	return !!s?.prime?.has_prime && s.prime.available === true;
+}
+
 export function errorFace(field: Field, message: string): KeyFace {
 	return { label: t(LABELS[field]), value: t("Offline"), sub: t(message), tone: "error" };
 }

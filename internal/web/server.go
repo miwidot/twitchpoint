@@ -133,6 +133,9 @@ type StatsResponse struct {
 	StableURL       string `json:"stable_url,omitempty"`
 	BetaURL         string `json:"beta_url,omitempty"`
 	IsBeta          bool   `json:"is_beta"`
+
+	// Prime sub credit (read-only); null until first read. (local)
+	Prime *StreamDeckPrime `json:"prime"`
 }
 
 func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
@@ -165,6 +168,7 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 		BetaURL:         update.BetaURL,
 		IsBeta:          update.IsBeta,
 	}
+	resp.Prime = primeSummary(s.farmer.PrimeStatus())
 
 	jsonResponse(w, resp)
 }

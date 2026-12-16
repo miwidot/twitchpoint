@@ -45,6 +45,8 @@ type Service struct {
 	totalClaimsMade   int
 	nameCache         map[string]string // channelID -> displayName, for untracked channels
 	rotationIndex     int               // priority-2 channel cursor for the 5-min rotation
+
+	prime primeState // Prime sub credit, display only (has its own lock)
 }
 
 // ServiceDeps bundles the external dependencies NewService needs. Mirrors

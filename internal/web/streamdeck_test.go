@@ -98,3 +98,14 @@ func TestBuildStreamDeckSummaryIdle(t *testing.T) {
 		t.Fatalf("expected empty summary, got %+v", s)
 	}
 }
+
+func TestPrimeSummary(t *testing.T) {
+	if primeSummary(nil, time.Time{}) != nil {
+		t.Fatal("nil status must stay null")
+	}
+	ends := time.Date(2027, 1, 5, 12, 0, 0, 0, time.UTC)
+	p := primeSummary(&twitch.PrimeStatus{HasPrime: true, Subs: []twitch.PrimeSub{{Channel: "a", EndsAt: ends}, {Channel: "b"}}}, ends)
+	if p.Available || p.RenewsAt != nil || len(p.Subs) != 2 || !p.Subs[0].EndsAt.Equal(ends) || p.Subs[1].EndsAt != nil {
+		t.Fatalf("got %+v", p)
+	}
+}

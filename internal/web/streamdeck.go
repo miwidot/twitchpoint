@@ -26,6 +26,47 @@ type StreamDeckSummary struct {
 	AlsoWatching []string        `json:"also_watching"`
 	Drop         *StreamDeckDrop `json:"drop"`
 	NextGame     *StreamDeckGame `json:"next_game"`
+	// Prime is the free Prime sub credit; null until Twitchpoint has read
+	// it once (or on a server that can't). Read-only: nothing subscribes.
+	Prime *StreamDeckPrime `json:"prime"`
+}
+
+// StreamDeckPrime is the viewer's Prime sub-credit state.
+type StreamDeckPrime struct {
+	HasPrime  bool `json:"has_prime"`
+	Available bool `json:"available"` // the free sub can be spent now
+	// RenewsAt is when a spent credit comes back; null if unknown.
+	RenewsAt *time.Time      `json:"renews_at"`
+	Subs     []StreamDeckSub `json:"subs"` // Prime subs on tracked channels
+	// CheckedAt is when Twitch was last asked (every ~15 min).
+	CheckedAt time.Time `json:"checked_at"`
+}
+
+// StreamDeckSub is one channel subbed with the Prime credit.
+type StreamDeckSub struct {
+	Channel string     `json:"channel"`
+	EndsAt  *time.Time `json:"ends_at"`
+}
+
+// primeSummary converts the points-service read into the JSON shape.
+func primeSummary(st *twitch.PrimeStatus, at time.Time) *StreamDeckPrime {
+	if st == nil {
+		return nil
+	}
+	p := &StreamDeckPrime{HasPrime: st.HasPrime, Available: st.Available, Subs: []StreamDeckSub{}, CheckedAt: at.UTC()}
+	if !st.RenewsAt.IsZero() {
+		t := st.RenewsAt.UTC()
+		p.RenewsAt = &t
+	}
+	for _, sub := range st.Subs {
+		x := StreamDeckSub{Channel: sub.Channel}
+		if !sub.EndsAt.IsZero() {
+			t := sub.EndsAt.UTC()
+			x.EndsAt = &t
+		}
+		p.Subs = append(p.Subs, x)
+	}
+	return p
 }
 
 // StreamDeckChannel is the channel shown on the "Watching" key.
@@ -95,6 +136,7 @@ func (s *Server) handleStreamDeck(w http.ResponseWriter, r *http.Request) {
 		time.Now(),
 	)
 	sum.Version = Version
+	sum.Prime = primeSummary(s.farmer.PrimeStatus())
 	jsonResponse(w, sum)
 }
 

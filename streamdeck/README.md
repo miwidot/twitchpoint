@@ -44,6 +44,13 @@ server URL once in any key's settings; it's shared by all keys. The default,
 runs on another machine (a Pi, a NAS), enter that machine's LAN address, e.g.
 `http://192.168.1.50:8080`.
 
+**Prime sub highlight (optional, per key, off by default).** Tick "Highlight
+when free Prime sub is ready" in a key's settings and that key gets a thick
+blue band along its top while your free Prime Gaming channel sub can be
+spent. Twitchpoint only reads this from Twitch (about every 15 minutes); it
+never subscribes for you. Needs a Twitchpoint build with the `prime` field in
+`/api/streamdeck`.
+
 ## Server requirements
 
 * Same PC: nothing to do, the default `web_bind` (`127.0.0.1`) works.

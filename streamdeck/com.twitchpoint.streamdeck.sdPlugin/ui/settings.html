@@ -21,6 +21,9 @@
 			.status.ok { color: #4ade80; }
 			.note { color: #7d7d7d; margin: 12px 0 0 12px; line-height: 1.4; }
 			code { color: #b8b8b8; }
+			hr { border: 0; border-top: 1px solid #3d3d3d; margin: 12px 0 10px 12px; }
+			input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: #00a8e1; }
+			.row label.check { flex: 1; text-align: left; padding: 0; color: #d8d8d8; cursor: pointer; }
 		</style>
 	</head>
 	<body>
@@ -44,6 +47,14 @@
 		<p class="note" id="note1"></p>
 		<p class="note" id="note2"></p>
 
+		<!-- Per-key setting: only this key gets the Prime highlight. -->
+		<hr />
+		<div class="row">
+			<label data-i18n="thisKey">This key</label>
+			<div class="field"><input id="primeHighlight" type="checkbox" /><label for="primeHighlight" class="check" data-i18n="prime">Highlight when free Prime sub is ready</label></div>
+		</div>
+		<p class="note" id="note3"></p>
+
 		<script>
 			// Keep in sync with src/poller.ts (LIMITS / DEFAULT_SETTINGS).
 			const FIELDS = {
@@ -56,28 +67,44 @@
 			const I18N = {
 				en: { save: "Save", saved: "Saved ✓", unsaved: "Unsaved changes", server: "Server", farming: "Farming (s)", idle: "Idle (s)",
 					note1: "Server: {local} when Twitchpoint runs on this PC. On another machine (e.g. a Raspberry Pi) use its LAN address, e.g. {lan}.",
-					note2: "Farming = a drop is being targeted; Idle = nothing is. Values outside the range are set to the nearest limit. Press any Twitchpoint key to refresh now." },
+					note2: "Farming = a drop is being targeted; Idle = nothing is. Values outside the range are set to the nearest limit. Press any Twitchpoint key to refresh now.",
+					thisKey: "This key", prime: "Highlight when free Prime sub is ready",
+					note3: "A blue band appears along the top of this key while your free Prime Gaming sub can be used. Twitchpoint only reads this, every ~15 min. It never subscribes for you."  },
 				de: { save: "Speichern", saved: "Gespeichert ✓", unsaved: "Nicht gespeichert", server: "Server", farming: "Farmen (s)", idle: "Leerlauf (s)",
 					note1: "Server: {local}, wenn Twitchpoint auf diesem PC läuft. Auf einem anderen Gerät (z. B. Raspberry Pi) dessen LAN-Adresse, z. B. {lan}.",
-					note2: "Farmen = ein Drop wird verfolgt; Leerlauf = keiner. Werte außerhalb des Bereichs werden auf die nächste Grenze gesetzt. Drücke eine Twitchpoint-Taste, um sofort zu aktualisieren." },
+					note2: "Farmen = ein Drop wird verfolgt; Leerlauf = keiner. Werte außerhalb des Bereichs werden auf die nächste Grenze gesetzt. Drücke eine Twitchpoint-Taste, um sofort zu aktualisieren.",
+					thisKey: "Diese Taste", prime: "Hervorheben, wenn das Prime-Abo frei ist",
+					note3: "Ein blauer Balken erscheint oben auf dieser Taste, solange dein kostenloses Prime-Gaming-Abo verfügbar ist. Twitchpoint liest das nur, etwa alle 15 Min. Es abonniert nie für dich."  },
 				fr: { save: "Enregistrer", saved: "Enregistré ✓", unsaved: "Non enregistré", server: "Serveur", farming: "Farm (s)", idle: "Inactif (s)",
 					note1: "Serveur : {local} si Twitchpoint tourne sur ce PC. Sur une autre machine (ex. un Raspberry Pi), utilisez son adresse locale, ex. {lan}.",
-					note2: "Farm = un drop est en cours ; Inactif = aucun. Les valeurs hors limites sont ramenées à la limite la plus proche. Appuyez sur une touche Twitchpoint pour actualiser." },
+					note2: "Farm = un drop est en cours ; Inactif = aucun. Les valeurs hors limites sont ramenées à la limite la plus proche. Appuyez sur une touche Twitchpoint pour actualiser.",
+					thisKey: "Cette touche", prime: "Surligner quand l’abo Prime gratuit est dispo",
+					note3: "Une bande bleue apparaît en haut de cette touche tant que ton abonnement Prime Gaming gratuit est utilisable. Twitchpoint ne fait que le lire, toutes les ~15 min. Il ne s’abonne jamais à ta place."  },
 				es: { save: "Guardar", saved: "Guardado ✓", unsaved: "Sin guardar", server: "Servidor", farming: "Farmeo (s)", idle: "Inactivo (s)",
 					note1: "Servidor: {local} si Twitchpoint se ejecuta en este PC. En otra máquina (p. ej. una Raspberry Pi) usa su dirección de red local, p. ej. {lan}.",
-					note2: "Farmeo = hay un drop en curso; Inactivo = no hay ninguno. Los valores fuera de rango se ajustan al límite más cercano. Pulsa una tecla de Twitchpoint para actualizar ya." },
+					note2: "Farmeo = hay un drop en curso; Inactivo = no hay ninguno. Los valores fuera de rango se ajustan al límite más cercano. Pulsa una tecla de Twitchpoint para actualizar ya.",
+					thisKey: "Esta tecla", prime: "Resaltar cuando la suscripción Prime gratis esté lista",
+					note3: "Aparece una franja azul arriba en esta tecla mientras tu suscripción gratuita de Prime Gaming esté disponible. Twitchpoint solo lo lee, cada ~15 min. Nunca se suscribe por ti."  },
 				ja: { save: "保存", saved: "保存しました ✓", unsaved: "未保存", server: "サーバー", farming: "ファーム中 (秒)", idle: "待機中 (秒)",
 					note1: "サーバー: TwitchpointがこのPCで動いている場合は {local}。別の機器(Raspberry Piなど)の場合はそのLANアドレス(例: {lan})。",
-					note2: "ファーム中 = ドロップを獲得中、待機中 = 対象なし。範囲外の値は最も近い上限・下限に調整されます。Twitchpointのキーを押すとすぐに更新します。" },
+					note2: "ファーム中 = ドロップを獲得中、待機中 = 対象なし。範囲外の値は最も近い上限・下限に調整されます。Twitchpointのキーを押すとすぐに更新します。",
+					thisKey: "このキー", prime: "無料のPrimeサブが使えるときに強調",
+					note3: "無料のPrime Gamingサブスクが使える間、このキーの上部に青い帯が表示されます。Twitchpointは約15分ごとに読み取るだけで、勝手にサブスクすることはありません。"  },
 				ko: { save: "저장", saved: "저장됨 ✓", unsaved: "저장 안 됨", server: "서버", farming: "파밍 중 (초)", idle: "대기 (초)",
 					note1: "서버: Twitchpoint가 이 PC에서 실행되면 {local}. 다른 기기(예: Raspberry Pi)라면 그 기기의 LAN 주소(예: {lan}).",
-					note2: "파밍 중 = 드롭 진행 중, 대기 = 대상 없음. 범위를 벗어난 값은 가장 가까운 한계값으로 맞춰집니다. Twitchpoint 키를 누르면 바로 새로고침합니다." },
+					note2: "파밍 중 = 드롭 진행 중, 대기 = 대상 없음. 범위를 벗어난 값은 가장 가까운 한계값으로 맞춰집니다. Twitchpoint 키를 누르면 바로 새로고침합니다.",
+					thisKey: "이 키", prime: "무료 Prime 구독을 쓸 수 있으면 강조",
+					note3: "무료 Prime Gaming 구독을 사용할 수 있는 동안 이 키 위쪽에 파란 띠가 표시됩니다. Twitchpoint는 약 15분마다 읽기만 하며, 대신 구독하지 않습니다."  },
 				zh_CN: { save: "保存", saved: "已保存 ✓", unsaved: "未保存", server: "服务器", farming: "挂机中 (秒)", idle: "空闲 (秒)",
 					note1: "服务器:Twitchpoint 在本机运行时填 {local}。在其他设备(如树莓派)上运行时填它的局域网地址,例如 {lan}。",
-					note2: "挂机中 = 正在获取掉宝;空闲 = 没有目标。超出范围的值会被调整为最近的上下限。按任意 Twitchpoint 按键可立即刷新。" },
+					note2: "挂机中 = 正在获取掉宝;空闲 = 没有目标。超出范围的值会被调整为最近的上下限。按任意 Twitchpoint 按键可立即刷新。",
+					thisKey: "此按键", prime: "免费 Prime 订阅可用时高亮",
+					note3: "当你的免费 Prime Gaming 订阅可用时,此按键顶部会显示蓝色条。Twitchpoint 只读取此状态(约每 15 分钟),从不替你订阅。"  },
 				zh_TW: { save: "儲存", saved: "已儲存 ✓", unsaved: "未儲存", server: "伺服器", farming: "掛機中 (秒)", idle: "閒置 (秒)",
 					note1: "伺服器:Twitchpoint 在本機執行時填 {local}。在其他裝置(如樹莓派)上執行時填它的區網位址,例如 {lan}。",
-					note2: "掛機中 = 正在取得掉寶;閒置 = 沒有目標。超出範圍的值會被調整為最接近的上下限。按任一 Twitchpoint 按鍵可立即重新整理。" },
+					note2: "掛機中 = 正在取得掉寶;閒置 = 沒有目標。超出範圍的值會被調整為最接近的上下限。按任一 Twitchpoint 按鍵可立即重新整理。",
+					thisKey: "此按鍵", prime: "免費 Prime 訂閱可用時醒目顯示",
+					note3: "當你的免費 Prime Gaming 訂閱可用時,此按鍵頂部會顯示藍色條。Twitchpoint 只讀取此狀態(約每 15 分鐘),從不替你訂閱。"  },
 			};
 
 			let tr = I18N.en;
@@ -90,11 +117,13 @@
 				const fill = (s) => s.replace("{local}", code("http://127.0.0.1:8080")).replace("{lan}", code("http://192.168.1.50:8080"));
 				document.getElementById("note1").innerHTML = fill(tr.note1);
 				document.getElementById("note2").innerHTML = fill(tr.note2);
+				document.getElementById("note3").textContent = tr.note3;
 			}
 
 			let ws;
 			let pluginUUID;
 			let settings = {};
+			let keySettings = {}; // this key only (setSettings), unlike the global settings above
 
 			function clampField(key, raw) {
 				const f = FIELDS[key];
@@ -107,6 +136,16 @@
 				if (ws && ws.readyState === WebSocket.OPEN) {
 					ws.send(JSON.stringify({ event: "setGlobalSettings", context: pluginUUID, payload: settings }));
 				}
+			}
+
+			function saveKey() {
+				if (ws && ws.readyState === WebSocket.OPEN) {
+					ws.send(JSON.stringify({ event: "setSettings", context: pluginUUID, payload: keySettings }));
+				}
+			}
+
+			function renderKey() {
+				document.getElementById("primeHighlight").checked = keySettings.primeHighlight === true;
 			}
 
 			function render() {
@@ -173,14 +212,24 @@
 				for (const [key, f] of Object.entries(FIELDS)) {
 					document.getElementById(key + "Hint").textContent = `${f.min}–${f.max}`;
 				}
+				document.getElementById("primeHighlight").addEventListener("change", (e) => {
+					keySettings.primeHighlight = e.target.checked;
+					saveKey();
+				});
 				window.addEventListener("beforeunload", () => {
 					clearTimeout(timer);
 					commit({ fixNumbers: false });
 				});
 			}
 
-			window.connectElgatoStreamDeckSocket = (port, uuid, registerEvent, info) => {
+			window.connectElgatoStreamDeckSocket = (port, uuid, registerEvent, info, actionInfo) => {
 				pluginUUID = uuid;
+				try {
+					keySettings = JSON.parse(actionInfo).payload.settings || {};
+				} catch {
+					keySettings = {};
+				}
+				renderKey();
 				try {
 					applyLanguage(JSON.parse(info).application.language);
 				} catch {
@@ -196,6 +245,9 @@
 					if (msg.event === "didReceiveGlobalSettings") {
 						settings = msg.payload?.settings || {};
 						render();
+					} else if (msg.event === "didReceiveSettings") {
+						keySettings = msg.payload?.settings || {};
+						renderKey();
 					}
 				};
 			};

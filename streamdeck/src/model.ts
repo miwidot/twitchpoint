@@ -52,6 +52,19 @@ export type Summary = {
 		source: "queue" | "offline";
 		rank: number;
 	} | null;
+	/**
+	 * Free Prime sub credit, read-only. null/absent = not read yet, or an
+	 * older server that doesn't know about it.
+	 */
+	prime?: {
+		has_prime: boolean;
+		/** The free sub can be spent now. */
+		available: boolean;
+		/** When a spent credit comes back; null if unknown. */
+		renews_at: string | null;
+		subs: { channel: string; ends_at: string | null }[];
+		checked_at: string;
+	} | null;
 };
 
 /** Row from /api/drops (internal/drops/rows.go). Only the fields we use. */
