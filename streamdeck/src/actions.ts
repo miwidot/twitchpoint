@@ -1,10 +1,21 @@
-import streamDeck, { action, SingletonAction, type KeyDownEvent, type WillAppearEvent, type WillDisappearEvent } from "@elgato/streamdeck";
+import streamDeck, {
+	action,
+	SingletonAction,
+	type DidReceiveSettingsEvent,
+	type KeyDownEvent,
+	type WillAppearEvent,
+	type WillDisappearEvent,
+} from "@elgato/streamdeck";
 
-import { errorFace, faceFor, loadingFace, type Field } from "./faces.js";
+import { errorFace, faceFor, loadingFace, primeReady, type Field } from "./faces.js";
 import type { Poller, PollState } from "./poller.js";
 import { renderKey, toDataUrl } from "./render.js";
 
-type Settings = Record<string, never>;
+/** Per-key settings (the rest of the settings are global, see plugin.ts). */
+type Settings = {
+	/** Off by default: draw a Prime-blue band on top while the free Prime sub is ready. */
+	primeHighlight?: boolean;
+};
 
 let poller: Poller | undefined;
 const registered: TwitchpointAction[] = [];
@@ -30,33 +41,45 @@ abstract class TwitchpointAction extends SingletonAction<Settings> {
 		registered.push(this);
 	}
 
-	private image(state: PollState): string {
+	/** Which visible keys of this action have the Prime highlight on, by action id. */
+	private readonly primeOn = new Map<string, boolean>();
+
+	private image(state: PollState, primeHighlight: boolean): string {
 		const face =
 			state.kind === "ok"
 				? faceFor(this.field, state.summary)
 				: state.kind === "error"
 					? errorFace(this.field, state.message)
 					: loadingFace(this.field);
+		if (primeHighlight && state.kind === "ok" && primeReady(state.summary)) face.primeReady = true;
 		return toDataUrl(renderKey(face));
 	}
 
 	renderVisible(state: PollState): void {
-		const img = this.image(state);
+		const plain = this.image(state, false);
+		const lit = this.image(state, true);
 		for (const a of this.actions) {
-			if (a.isKey()) void a.setImage(img);
+			if (a.isKey()) void a.setImage(this.primeOn.get(a.id) ? lit : plain);
 		}
 	}
 
 	override async onWillAppear(ev: WillAppearEvent<Settings>): Promise<void> {
+		this.primeOn.set(ev.action.id, ev.payload.settings.primeHighlight === true);
 		if (!poller) return;
 		if (ev.action.isKey()) {
 			await ev.action.setTitle("");
-			await ev.action.setImage(this.image(poller.state));
+			await ev.action.setImage(this.image(poller.state, this.primeOn.get(ev.action.id) === true));
 		}
 		poller.start();
 	}
 
-	override onWillDisappear(_ev: WillDisappearEvent<Settings>): void {
+	override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<Settings>): Promise<void> {
+		this.primeOn.set(ev.action.id, ev.payload.settings.primeHighlight === true);
+		if (poller && ev.action.isKey()) await ev.action.setImage(this.image(poller.state, this.primeOn.get(ev.action.id) === true));
+	}
+
+	override onWillDisappear(ev: WillDisappearEvent<Settings>): void {
+		this.primeOn.delete(ev.action.id);
 		// Stop polling when no Twitchpoint key is on screen (other page/profile).
 		// The SDK removes the disappearing action after this handler runs.
 		setTimeout(() => {

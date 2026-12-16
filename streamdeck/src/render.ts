@@ -10,6 +10,8 @@ export type KeyFace = {
 	progress?: number; // 0..1, draws a bar above the footer
 	tone?: "normal" | "warn" | "muted" | "error";
 	badge?: string; // watch-streak count, drawn with a flame in the top-right corner
+	/** Thick Prime-blue band across the top: the free Prime sub is ready. */
+	primeReady?: boolean;
 };
 
 const SIZE = 144;
@@ -23,7 +25,12 @@ const COLORS = {
 	error: "#ef4444",
 	muted: "#71717a",
 	flame: "#ff7a1a",
+	prime: "#00a8e1",
 };
+
+/** Height of the top band: the usual thin accent line, or the thick Prime highlight. */
+const TOP_BAND = 4;
+const PRIME_BAND = 10;
 
 export function escapeXml(s: string): string {
 	return s.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
@@ -255,7 +262,9 @@ export function renderKey(face: KeyFace): string {
 	return (
 		`<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}" font-family="Arial, Helvetica, sans-serif">` +
 		`<rect width="${SIZE}" height="${SIZE}" fill="${COLORS.bg}"/>` +
-		`<rect width="${SIZE}" height="4" fill="${tone === "error" ? COLORS.error : COLORS.accent}"/>` +
+		(face.primeReady
+			? `<rect width="${SIZE}" height="${PRIME_BAND}" fill="${COLORS.prime}"/>`
+			: `<rect width="${SIZE}" height="${TOP_BAND}" fill="${tone === "error" ? COLORS.error : COLORS.accent}"/>`) +
 		(face.badge ? labelSvg(face.label, badgeWidth(face.badge)) + badgeSvg(face.badge) : labelSvg(face.label)) +
 		text +
 		bar +

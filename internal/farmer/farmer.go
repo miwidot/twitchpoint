@@ -964,6 +964,12 @@ func (f *Farmer) StreakStatus(snap channels.Snapshot) points.StreakStatus {
 	return f.points.StreakStatus(snap)
 }
 
+// PrimeStatus returns the last Prime sub-credit read (nil if none yet)
+// and when it was taken. Display only.
+func (f *Farmer) PrimeStatus() (*twitch.PrimeStatus, time.Time) {
+	return f.points.PrimeStatus()
+}
+
 // GetLogs returns the recent log entries.
 func (f *Farmer) GetLogs() []LogEntry {
 	f.logMu.RLock()

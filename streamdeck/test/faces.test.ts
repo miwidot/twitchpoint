@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { faceFor } from "../src/faces.js";
+import { faceFor, primeReady } from "../src/faces.js";
 import { formatMinutes } from "../src/format.js";
 import { summaryFromLegacy, type Summary } from "../src/model.js";
 import { renderKey, wrap } from "../src/render.js";
@@ -152,4 +152,17 @@ test("watching key shows the streak count in the corner only when a streak is ru
 	assert.match(svg, />12<\/text>/);
 	assert.match(svg, /text-anchor="start">WATCHING</);
 	assert.doesNotMatch(renderKey(faceFor("watching", summary)), /<path/);
+});
+
+test("prime highlight: only when Twitch says the free sub is ready", () => {
+	assert.equal(primeReady(summary), false); // older server, no prime field
+	const ready = { ...summary, prime: { has_prime: true, available: true, renews_at: null, subs: [], checked_at: "" } };
+	assert.equal(primeReady(ready), true);
+	assert.equal(primeReady({ ...ready, prime: { ...ready.prime, available: false } }), false);
+	assert.equal(primeReady({ ...ready, prime: { ...ready.prime, has_prime: false } }), false);
+	assert.equal(primeReady({ ...summary, prime: null }), false);
+
+	const face = faceFor("watching", ready);
+	assert.ok(!renderKey(face).includes("#00a8e1"), "no band unless the key asks for it");
+	assert.ok(renderKey({ ...face, primeReady: true }).includes('height="10" fill="#00a8e1"'));
 });

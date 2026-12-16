@@ -24,9 +24,11 @@ func (s *Service) BalanceRefreshLoop(stopCh <-chan struct{}) {
 	for {
 		select {
 		case <-startup:
+			s.RefreshPrime()
 			s.RefreshStreakCounts()
 		case <-ticker.C:
 			s.RefreshBalances()
+			s.primeTick()
 			s.RefreshStreakCounts()
 		case <-stopCh:
 			return
