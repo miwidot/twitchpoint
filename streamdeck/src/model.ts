@@ -22,6 +22,8 @@ export type Summary = {
 		display_name: string;
 		game: string;
 		is_drop_target: boolean;
+		/** Watch streak on this channel as Twitch reports it. null/absent = unknown (or an older server). */
+		streak_count?: number | null;
 	} | null;
 	also_watching: string[];
 	drop: {
@@ -75,6 +77,7 @@ export type ChannelRow = {
 	display_name: string;
 	is_watching: boolean;
 	game_name: string;
+	streak_count?: number | null;
 };
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -143,6 +146,7 @@ export function summaryFromLegacy(rows: DropRow[], channels: ChannelRow[], wante
 					display_name: primary.display_name || primary.login,
 					game: primary.game_name,
 					is_drop_target: primary === target,
+					streak_count: primary.streak_count ?? null,
 				}
 			: null,
 		also_watching: watched.filter((c) => c !== primary).map((c) => c.display_name || c.login),

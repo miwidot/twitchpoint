@@ -194,12 +194,17 @@ type ChannelResponse struct {
 	// to print — produced server-side so the dashboard and the TUI cannot
 	// drift into different wording. The two second counts are included so
 	// the dashboard can draw a progress bar without hardcoding the
-	// rotation's target. Note this is NOT a count of consecutive streams:
-	// Twitch does not expose that (see internal/points/streak.go).
+	// rotation's target. None of this is the streak COUNT; that is
+	// StreakCount below.
 	StreakPhase      string `json:"streak_phase"`
 	StreakLabel      string `json:"streak_label"`
 	StreakWatchedSec int    `json:"streak_watched_sec"`
 	StreakTargetSec  int    `json:"streak_target_sec"`
+
+	// StreakCount is the viewer's watch streak on this channel as Twitch
+	// reports it (see points/streakcount.go). null until fetched, or when
+	// Twitch has no streak for this channel; 0 is a streak that ended.
+	StreakCount *int `json:"streak_count"`
 }
 
 func (s *Server) handleChannels(w http.ResponseWriter, r *http.Request) {
@@ -231,6 +236,7 @@ func (s *Server) handleChannels(w http.ResponseWriter, r *http.Request) {
 				StreakLabel:      streak.Label(),
 				StreakWatchedSec: int(streak.Watched.Seconds()),
 				StreakTargetSec:  int(streak.Target.Seconds()),
+				StreakCount:      streakCountPtr(ch),
 			}
 		}
 		jsonResponse(w, resp)

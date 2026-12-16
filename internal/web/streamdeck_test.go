@@ -31,7 +31,7 @@ func TestBuildStreamDeckSummary(t *testing.T) {
 	}
 	chans := []channels.Snapshot{
 		{Login: "alice", DisplayName: "Alice", IsWatching: true, GameName: "Just Chatting"},
-		{Login: "bob", DisplayName: "Bob", IsWatching: true, GameName: "Rust"},
+		{Login: "bob", DisplayName: "Bob", IsWatching: true, GameName: "Rust", StreakCount: 7, StreakCountKnown: true},
 		{Login: "carol", IsOnline: true},
 	}
 	lookup := func(id string) (twitch.DropCampaign, bool) { return camp, id == camp.ID }
@@ -40,6 +40,9 @@ func TestBuildStreamDeckSummary(t *testing.T) {
 
 	if s.Watching == nil || s.Watching.Login != "bob" || !s.Watching.IsDropTarget {
 		t.Fatalf("watching = %+v, want bob as drop target", s.Watching)
+	}
+	if s.Watching.StreakCount == nil || *s.Watching.StreakCount != 7 {
+		t.Fatalf("watching streak = %v, want 7", s.Watching.StreakCount)
 	}
 	if len(s.AlsoWatching) != 1 || s.AlsoWatching[0] != "Alice" {
 		t.Fatalf("also_watching = %v", s.AlsoWatching)

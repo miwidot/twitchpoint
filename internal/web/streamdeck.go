@@ -34,6 +34,8 @@ type StreamDeckChannel struct {
 	DisplayName  string `json:"display_name"`
 	Game         string `json:"game"`
 	IsDropTarget bool   `json:"is_drop_target"` // this is the channel farming the active drop
+	// StreakCount is the watch streak on this channel; null when unknown.
+	StreakCount *int `json:"streak_count"`
 }
 
 // StreamDeckDrop is the drop currently being farmed, plus its campaign.
@@ -130,7 +132,7 @@ func buildStreamDeckSummary(
 			continue
 		}
 		isTarget := active != nil && strings.EqualFold(ch.Login, active.ChannelLogin)
-		c := &StreamDeckChannel{Login: ch.Login, DisplayName: ch.DisplayName, Game: ch.GameName, IsDropTarget: isTarget}
+		c := &StreamDeckChannel{Login: ch.Login, DisplayName: ch.DisplayName, Game: ch.GameName, IsDropTarget: isTarget, StreakCount: streakCountPtr(ch)}
 		if c.DisplayName == "" {
 			c.DisplayName = ch.Login
 		}
@@ -223,4 +225,14 @@ func buildStreamDeckSummary(
 		sum.NextGame = &StreamDeckGame{Game: best.GameName, Campaign: best.CampaignName, Source: "offline", Rank: rankOf(best.GameName)}
 	}
 	return sum
+}
+
+// streakCountPtr turns a snapshot's count into the JSON value: null when
+// unknown, so a client never prints a made-up 0.
+func streakCountPtr(ch channels.Snapshot) *int {
+	if !ch.StreakCountKnown {
+		return nil
+	}
+	n := ch.StreakCount
+	return &n
 }
