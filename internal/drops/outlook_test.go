@@ -117,3 +117,85 @@ func TestCampaignOutlookCompleteUnclaimedTier(t *testing.T) {
 		t.Fatalf("live t2 = %+v remaining %d, want 80 and 40", o.Current, o.RemainingMinutes)
 	}
 }
+
+// A live update that completes a drop moves Position and Current together.
+func TestCampaignOutlookLiveCompletionAdvancesPosition(t *testing.T) {
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	c := twitch.DropCampaign{
+		ID: "c",
+		Drops: []twitch.TimeBasedDrop{
+			{ID: "a", RequiredMinutesWatched: 30, CurrentMinutesWatched: 29},
+			{ID: "b", RequiredMinutesWatched: 60, CurrentMinutesWatched: 0, PreconditionDrops: []string{"a"}},
+		},
+	}
+	o := CampaignOutlook(c, "a", 30, now)
+	if o.Current == nil || o.Current.ID != "b" {
+		t.Fatalf("current = %+v, want b", o.Current)
+	}
+	if o.Position != 2 || o.Total != 2 || o.Claimed != 0 {
+		t.Fatalf("position = %d/%d claimed %d, want 2/2 claimed 0", o.Position, o.Total, o.Claimed)
+	}
+}
+
+// A complete-but-unclaimed precondition whose window closed doesn't make
+// its dependents unreachable.
+func TestCampaignOutlookCompletePreconditionAfterWindow(t *testing.T) {
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	c := twitch.DropCampaign{
+		ID:    "c",
+		EndAt: now.Add(48 * time.Hour),
+		Drops: []twitch.TimeBasedDrop{
+			{ID: "a", RequiredMinutesWatched: 60, CurrentMinutesWatched: 60, EndAt: now.Add(-time.Hour)},
+			{ID: "b", RequiredMinutesWatched: 60, CurrentMinutesWatched: 10, PreconditionDrops: []string{"a"}},
+		},
+	}
+	o := CampaignOutlook(c, "", 0, now)
+	if o.Unreachable != 0 {
+		t.Fatalf("unreachable = %d, want 0", o.Unreachable)
+	}
+	if o.Current == nil || o.Current.ID != "b" || o.RemainingMinutes != 50 {
+		t.Fatalf("current = %+v remaining %d, want b with 50 left", o.Current, o.RemainingMinutes)
+	}
+}
+
+// A drop whose own window closes before it can be earned is unreachable,
+// and so is everything behind it.
+func TestCampaignOutlookDropDeadline(t *testing.T) {
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	c := twitch.DropCampaign{
+		ID:    "c",
+		EndAt: now.Add(48 * time.Hour),
+		Drops: []twitch.TimeBasedDrop{
+			{ID: "a", RequiredMinutesWatched: 60, EndAt: now.Add(30 * time.Minute)},
+			{ID: "b", RequiredMinutesWatched: 60, PreconditionDrops: []string{"a"}},
+			{ID: "x", RequiredMinutesWatched: 30},
+		},
+	}
+	o := CampaignOutlook(c, "", 0, now)
+	if o.Unreachable != 2 {
+		t.Fatalf("unreachable = %d, want 2", o.Unreachable)
+	}
+	if o.Current == nil || o.Current.ID != "x" || o.RemainingMinutes != 30 {
+		t.Fatalf("current = %+v remaining %d, want x with 30 left", o.Current, o.RemainingMinutes)
+	}
+}
+
+// The websocket can report the next tier before the inventory shows its
+// precondition as done; the live number wins.
+func TestCampaignOutlookLiveDropAheadOfInventory(t *testing.T) {
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	c := twitch.DropCampaign{
+		ID: "c",
+		Drops: []twitch.TimeBasedDrop{
+			{ID: "a", RequiredMinutesWatched: 60, CurrentMinutesWatched: 50},
+			{ID: "b", RequiredMinutesWatched: 120, PreconditionDrops: []string{"a"}},
+		},
+	}
+	o := CampaignOutlook(c, "b", 10, now)
+	if o.Current == nil || o.Current.ID != "b" || o.Current.Progress != 10 {
+		t.Fatalf("current = %+v, want b at 10", o.Current)
+	}
+	if o.RemainingMinutes != 110 {
+		t.Fatalf("remaining = %d, want 110", o.RemainingMinutes)
+	}
+}

@@ -39,7 +39,8 @@ type Outlook struct {
 	// starts accruing once that precondition is earned.
 	RemainingMinutes int `json:"remaining_minutes"`
 	// Unreachable counts unclaimed drops that can't be earned by watching
-	// (precondition is sub-gated, or the drop's window already closed).
+	// (precondition is sub-gated, or the drop's window closes before
+	// continuous watching could finish it).
 	Unreachable int `json:"unreachable"`
 	// FinishesAfterCampaignEnd is true when RemainingMinutes of continuous
 	// watching would run past the campaign's end — i.e. you will not get
@@ -59,23 +60,8 @@ func CampaignOutlook(c twitch.DropCampaign, liveDropID string, liveProgress int,
 	var out Outlook
 
 	byID := make(map[string]twitch.TimeBasedDrop, len(c.Drops))
-	done := 0 // claimed, or complete but not claimed yet (auto_claim off)
 	for _, d := range c.Drops {
 		byID[d.ID] = d
-		if d.RequiredMinutesWatched <= 0 {
-			continue
-		}
-		out.Total++
-		if d.IsClaimed {
-			out.Claimed++
-		}
-		if d.IsClaimed || d.IsComplete() {
-			done++
-		}
-	}
-	out.Position = done + 1
-	if out.Position > out.Total {
-		out.Position = out.Total
 	}
 
 	gated := func(d twitch.TimeBasedDrop) bool {
@@ -91,11 +77,49 @@ func CampaignOutlook(c twitch.DropCampaign, liveDropID string, liveProgress int,
 
 	// Live delta: how many minutes the websocket has credited since the
 	// inventory snapshot was taken.
+	isLive := func(d twitch.TimeBasedDrop) bool {
+		return liveDropID != "" && d.ID == liveDropID && liveProgress > d.CurrentMinutesWatched
+	}
 	delta := 0
-	if liveDropID != "" {
-		if d, ok := byID[liveDropID]; ok && liveProgress > d.CurrentMinutesWatched {
-			delta = liveProgress - d.CurrentMinutesWatched
+	if d, ok := byID[liveDropID]; ok && isLive(d) {
+		delta = liveProgress - d.CurrentMinutesWatched
+	}
+
+	// progressOf is a drop's live-adjusted progress. The live drop takes
+	// the websocket number as-is, even when the cached inventory still
+	// shows its precondition as unfinished: Twitch crediting it proves the
+	// precondition is done. Other drops get the delta only while they are
+	// being credited (un-gated and started).
+	progressOf := func(d twitch.TimeBasedDrop, started bool) int {
+		if isLive(d) {
+			return liveProgress
 		}
+		p := d.CurrentMinutesWatched
+		if started && !gated(d) {
+			p += delta
+		}
+		return p
+	}
+	startedNow := func(d twitch.TimeBasedDrop) bool {
+		return d.StartAt.IsZero() || !now.Before(d.StartAt)
+	}
+
+	done := 0 // claimed, or complete (live-adjusted) but not claimed yet
+	for _, d := range c.Drops {
+		if d.RequiredMinutesWatched <= 0 {
+			continue
+		}
+		out.Total++
+		if d.IsClaimed {
+			out.Claimed++
+		}
+		if d.IsClaimed || d.IsComplete() || progressOf(d, startedNow(d)) >= d.RequiredMinutesWatched {
+			done++
+		}
+	}
+	out.Position = done + 1
+	if out.Position > out.Total {
+		out.Position = out.Total
 	}
 
 	const unreachable = math.MaxInt32
@@ -110,7 +134,9 @@ func CampaignOutlook(c twitch.DropCampaign, liveDropID string, liveProgress int,
 		if !ok {
 			return unreachable
 		}
-		if d.IsClaimed {
+		// Claimed, or complete but not claimed yet: nothing left to earn,
+		// even if the drop's earning window has closed since.
+		if d.IsClaimed || d.IsComplete() {
 			return 0
 		}
 		if visiting[id] || d.RequiredMinutesWatched <= 0 || d.RequiredSubs > 0 {
@@ -128,6 +154,9 @@ func CampaignOutlook(c twitch.DropCampaign, liveDropID string, liveProgress int,
 			start = int(math.Ceil(d.StartAt.Sub(now).Minutes()))
 		}
 		for _, pid := range d.PreconditionDrops {
+			if isLive(d) {
+				break // being credited, so its preconditions are done
+			}
 			pf := finish(pid)
 			if pf == unreachable {
 				memo[id] = unreachable
@@ -137,15 +166,16 @@ func CampaignOutlook(c twitch.DropCampaign, liveDropID string, liveProgress int,
 				start = pf
 			}
 		}
-		progress := d.CurrentMinutesWatched
-		if !gated(d) && start == 0 {
-			progress += delta
-		}
-		left := d.RequiredMinutesWatched - progress
+		left := d.RequiredMinutesWatched - progressOf(d, start == 0)
 		if left < 0 {
 			left = 0
 		}
 		v := start + left
+		// Continuous watching can't finish it before its own window
+		// closes: unreachable, and so is everything gated behind it.
+		if !d.EndAt.IsZero() && now.Add(time.Duration(v)*time.Minute).After(d.EndAt) {
+			v = unreachable
+		}
 		memo[id] = v
 		return v
 	}
@@ -164,10 +194,7 @@ func CampaignOutlook(c twitch.DropCampaign, liveDropID string, liveProgress int,
 		if name == "" {
 			name = d.Name
 		}
-		progress := d.CurrentMinutesWatched
-		if !gated(d) && (d.StartAt.IsZero() || !now.Before(d.StartAt)) {
-			progress += delta
-		}
+		progress := progressOf(d, startedNow(d))
 		if progress > d.RequiredMinutesWatched {
 			progress = d.RequiredMinutesWatched
 		}
