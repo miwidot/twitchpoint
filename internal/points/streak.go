@@ -9,15 +9,12 @@ import (
 
 // Watch-streak status for display.
 //
-// Twitch does NOT tell us the streak COUNT. The number the website shows
-// ("N streams in a row") is not in any field we can reach: on 2026-11-13
-// every plausible name was probed against the type that carries the
-// viewer's points data (CommunityPointsProperties) and all were rejected,
-// and schema introspection is disabled. What Twitch does give us is the
-// bonus EVENT, over PubSub with reason code WATCH_STREAK.
+// This is the hunt for the CURRENT broadcast's bonus, not the streak
+// COUNT. The count is not on CommunityPointsProperties (every plausible
+// name was probed there on 2026-11-13); it is fetched separately from the
+// RewardList query, see streakcount.go.
 //
-// So this reports something different, and more useful while the miner is
-// running: where each channel stands in the hunt for the CURRENT
+// This reports where each channel stands in the hunt for the CURRENT
 // broadcast's bonus. Every value comes from state we already keep, so
 // nothing here costs a request.
 //
