@@ -190,9 +190,10 @@ test("poller: no polling after stop, no stale server after reconfigure", async (
 	const reply = (i: number, game: string) =>
 		pending[i].resolve(new Response(JSON.stringify({ ...summary, next_game: { game, source: "queue", rank: 1 } })));
 	const tick = () => new Promise((r) => setTimeout(r, 5));
+	let p: InstanceType<typeof Poller> | undefined;
 	try {
 		const updates: string[] = [];
-		const p = new Poller((st) => updates.push(st.kind === "ok" ? (st.summary.next_game?.game ?? "") : st.kind));
+		p = new Poller((st) => updates.push(st.kind === "ok" ? (st.summary.next_game?.game ?? "") : st.kind));
 		p.configure({ baseUrl: "http://a:1" });
 		p.start();
 		await tick();
@@ -219,6 +220,7 @@ test("poller: no polling after stop, no stale server after reconfigure", async (
 		assert.equal(pending.length, before + 1);
 		assert.equal((p as unknown as { timer: unknown }).timer, undefined);
 	} finally {
+		p?.stop(); // a failed assertion must not leave it polling
 		globalThis.fetch = realFetch;
 	}
 });

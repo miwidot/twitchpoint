@@ -199,3 +199,20 @@ func TestCampaignOutlookLiveDropAheadOfInventory(t *testing.T) {
 		t.Fatalf("remaining = %d, want 110", o.RemainingMinutes)
 	}
 }
+
+// When live credit on the next tier proves its precondition done, Position
+// counts the precondition too, not only Current.
+func TestCampaignOutlookLiveProvesPreconditionForPosition(t *testing.T) {
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	c := twitch.DropCampaign{
+		ID: "c",
+		Drops: []twitch.TimeBasedDrop{
+			{ID: "a", RequiredMinutesWatched: 60, CurrentMinutesWatched: 40},
+			{ID: "b", RequiredMinutesWatched: 120, PreconditionDrops: []string{"a"}},
+		},
+	}
+	o := CampaignOutlook(c, "b", 5, now)
+	if o.Current == nil || o.Current.ID != "b" || o.Position != 2 || o.Claimed != 0 {
+		t.Fatalf("current = %+v position %d claimed %d, want b at position 2, claimed 0", o.Current, o.Position, o.Claimed)
+	}
+}

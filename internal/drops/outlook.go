@@ -104,6 +104,22 @@ func CampaignOutlook(c twitch.DropCampaign, liveDropID string, liveProgress int,
 		return d.StartAt.IsZero() || !now.Before(d.StartAt)
 	}
 
+	// Twitch crediting the live drop proves its precondition chain is done,
+	// even while the cached inventory still shows it unfinished.
+	provenDone := make(map[string]bool)
+	var markChain func(id string)
+	markChain = func(id string) {
+		for _, pid := range byID[id].PreconditionDrops {
+			if !provenDone[pid] {
+				provenDone[pid] = true
+				markChain(pid)
+			}
+		}
+	}
+	if d, ok := byID[liveDropID]; ok && isLive(d) {
+		markChain(d.ID)
+	}
+
 	done := 0 // claimed, or complete (live-adjusted) but not claimed yet
 	for _, d := range c.Drops {
 		if d.RequiredMinutesWatched <= 0 {
@@ -113,7 +129,7 @@ func CampaignOutlook(c twitch.DropCampaign, liveDropID string, liveProgress int,
 		if d.IsClaimed {
 			out.Claimed++
 		}
-		if d.IsClaimed || d.IsComplete() || progressOf(d, startedNow(d)) >= d.RequiredMinutesWatched {
+		if d.IsClaimed || d.IsComplete() || provenDone[d.ID] || progressOf(d, startedNow(d)) >= d.RequiredMinutesWatched {
 			done++
 		}
 	}

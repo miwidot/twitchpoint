@@ -254,10 +254,14 @@ func (s *Service) ApplyProgressUpdate(data twitch.DropProgressData) {
 		}
 		// If the cached row already targets a different drop, swap to the new one.
 		if data.DropID != "" {
-			s.activeDrops[i].DropID = data.DropID
 			if resolvedName != "" {
 				s.activeDrops[i].DropName = resolvedName
+			} else if s.activeDrops[i].DropID != data.DropID {
+				// Moved to a drop we have no name for: don't keep the
+				// previous drop's name next to the new ID.
+				s.activeDrops[i].DropName = ""
 			}
+			s.activeDrops[i].DropID = data.DropID
 		}
 		if resolvedRequired > 0 {
 			s.activeDrops[i].Required = resolvedRequired

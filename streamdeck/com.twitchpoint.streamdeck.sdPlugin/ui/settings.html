@@ -149,6 +149,14 @@
 				document.getElementById("primeHighlight").checked = keySettings.primeHighlight === true;
 			}
 
+			// The global fields stay disabled until the saved settings arrive,
+			// so nothing typed before then can be lost or saved over them.
+			function setGlobalEnabled(on) {
+				for (const id of ["baseUrl", "save", ...Object.keys(FIELDS)]) {
+					document.getElementById(id).disabled = !on;
+				}
+			}
+
 			function render() {
 				document.getElementById("baseUrl").value = settings.baseUrl || DEFAULT_URL;
 				for (const key of Object.keys(FIELDS)) {
@@ -250,6 +258,7 @@
 						settings = msg.payload?.settings || {};
 						loaded = true;
 						render();
+						setGlobalEnabled(true);
 					} else if (msg.event === "didReceiveSettings") {
 						keySettings = msg.payload?.settings || {};
 						renderKey();
@@ -260,6 +269,7 @@
 			applyLanguage("en");
 			wire();
 			render();
+			setGlobalEnabled(false);
 		</script>
 	</body>
 </html>

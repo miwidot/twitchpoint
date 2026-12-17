@@ -59,6 +59,15 @@ func (s *Service) RefreshPrime() {
 			rest = append(rest, snap.ChannelID)
 		}
 	}
+	if len(watching)+len(rest) == 0 {
+		// Nothing to ask canPrimeSubscribe about: the credit state is
+		// unknown, so don't keep showing an older answer.
+		s.prime.mu.Lock()
+		s.prime.status = nil
+		s.prime.at = time.Time{}
+		s.prime.mu.Unlock()
+		return
+	}
 	st, err := s.gql.GetPrimeStatus(append(watching, rest...))
 	if err != nil {
 		s.debugLog("prime status refresh failed: %v", err)

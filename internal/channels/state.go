@@ -254,6 +254,18 @@ func (s *State) MarkStreakClaimed() {
 	s.StreakClaimedAt = time.Now()
 }
 
+// ExpireStreakCount marks a known count as unknown after failed re-reads,
+// but only if no read has succeeded since seenAt (the StreakCountAt the
+// caller judged stale), so a newer successful count is never cleared.
+// StreakCountAt is left alone, so the channel stays due for a retry.
+func (s *State) ExpireStreakCount(seenAt time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.StreakCountKnown && s.StreakCountAt.Equal(seenAt) {
+		s.StreakCountKnown = false
+	}
+}
+
 // SetStreakCount records a watch-streak fetch. known=false means Twitch
 // has no streak for this viewer on this channel.
 func (s *State) SetStreakCount(count int, known bool) {

@@ -51,7 +51,7 @@ func (s *Service) refreshStreakCount(ch *channels.State) error {
 	ws, err := s.gql.GetWatchStreak(before.ChannelID)
 	if err != nil {
 		if before.StreakCountKnown && time.Since(before.StreakCountAt) >= streakCountStaleAfter {
-			ch.SetStreakCount(0, false)
+			ch.ExpireStreakCount(before.StreakCountAt)
 		}
 		return err
 	}

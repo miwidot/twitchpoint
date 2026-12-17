@@ -161,3 +161,25 @@ func TestState_StreamWatched_SurvivesBroadcastRefresh(t *testing.T) {
 		t.Errorf("StreamWatched = %v after same-broadcast refresh, want %v", got, before)
 	}
 }
+
+func TestExpireStreakCount(t *testing.T) {
+	s := NewState("a", "A", "1")
+	s.SetStreakCount(7, true)
+	stale := s.Snapshot().StreakCountAt
+
+	// A read succeeded after the caller looked: its count must survive.
+	time.Sleep(2 * time.Millisecond)
+	s.SetStreakCount(8, true)
+	s.ExpireStreakCount(stale)
+	if snap := s.Snapshot(); !snap.StreakCountKnown || snap.StreakCount != 8 {
+		t.Fatalf("newer count cleared: %+v", snap)
+	}
+
+	// Nothing newer: the count goes unknown, and the read time is kept so
+	// the channel stays due for a retry.
+	seen := s.Snapshot().StreakCountAt
+	s.ExpireStreakCount(seen)
+	if snap := s.Snapshot(); snap.StreakCountKnown || !snap.StreakCountAt.Equal(seen) {
+		t.Fatalf("want unknown with unchanged time, got %+v", snap)
+	}
+}
