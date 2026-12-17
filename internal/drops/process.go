@@ -189,10 +189,12 @@ func (s *Service) processOnce() {
 	s.queuedDrops = queued
 	s.idleDrops = idle
 	s.campaignCache = newCache
+	s.currentPickID, s.currentPickCampID = "", ""
 	if pick != nil {
 		s.currentPickID = pick.ChannelID
-	} else {
-		s.currentPickID = ""
+		if len(pick.Campaigns) > 0 {
+			s.currentPickCampID = pick.Campaigns[0].ID
+		}
 	}
 	s.mu.Unlock()
 

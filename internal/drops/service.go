@@ -48,6 +48,7 @@ type Service struct {
 	idleDrops          []ActiveDrop                   // status=IDLE for /api/drops
 	campaignCache      map[string]twitch.DropCampaign // campaignID -> campaign, rebuilt each cycle
 	currentPickID      string                         // ChannelID currently assigned the drop slot, "" if none
+	currentPickCampID  string                         // that pick's primary campaign, committed with currentPickID
 	lastProgressUpdate time.Time                      // when applyDropProgressUpdate last fired (WS or poll)
 
 	// processQueue is a 1-slot buffered channel that serializes
