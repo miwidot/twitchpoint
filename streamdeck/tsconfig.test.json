@@ -1,0 +1,11 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"module": "NodeNext",
+		"moduleResolution": "NodeNext",
+		"customConditions": null,
+		"outDir": ".test-out",
+		"rootDir": "."
+	},
+	"include": ["src/model.ts", "src/format.ts", "src/render.ts", "src/faces.ts", "src/poller.ts", "src/i18n.ts", "src/strings.ts", "test/**/*.ts"]
+}

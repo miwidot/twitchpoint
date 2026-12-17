@@ -67,6 +67,7 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("/api/wanted_games", s.handleWantedGames)
 	s.mux.HandleFunc("/api/games/search", s.handleGamesSearch)
 	s.mux.HandleFunc("/api/settings", s.handleSettings)
+	s.mux.HandleFunc("/api/streamdeck", s.handleStreamDeck) // Stream Deck plugin
 
 	// Static files (embedded)
 	staticFS, _ := fs.Sub(staticFiles, "static")
@@ -133,6 +134,9 @@ type StatsResponse struct {
 	StableURL       string `json:"stable_url,omitempty"`
 	BetaURL         string `json:"beta_url,omitempty"`
 	IsBeta          bool   `json:"is_beta"`
+
+	// Prime sub credit (read-only); null until first read.
+	Prime *StreamDeckPrime `json:"prime"`
 }
 
 func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
@@ -165,6 +169,7 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 		BetaURL:         update.BetaURL,
 		IsBeta:          update.IsBeta,
 	}
+	resp.Prime = primeSummary(s.farmer.PrimeStatus())
 
 	jsonResponse(w, resp)
 }
