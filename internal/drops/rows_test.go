@@ -1,0 +1,94 @@
+package drops
+
+import (
+	"testing"
+	"time"
+
+	"github.com/miwi/twitchpoint/internal/config"
+	"github.com/miwi/twitchpoint/internal/twitch"
+)
+
+// rowsCampaign builds an ACTIVE, linked campaign that ends in the future
+// relative to the real clock (BuildRows filters against time.Now()).
+func rowsCampaign(id, name string, drops ...twitch.TimeBasedDrop) twitch.DropCampaign {
+	return twitch.DropCampaign{
+		ID: id, Name: name, GameName: "Rust", Status: "ACTIVE",
+		IsAccountConnected: true, EndAt: time.Now().Add(24 * time.Hour),
+		Drops: drops,
+	}
+}
+
+// badgeOnlyDrop is a reward-only tier without a watch-time requirement,
+// so its campaign has nothing to farm ("nothing open").
+func badgeOnlyDrop() twitch.TimeBasedDrop {
+	return twitch.TimeBasedDrop{ID: "badge-drop", Name: "Badge", BenefitType: "BADGE"}
+}
+
+func farmDrop(id string, current, required int) twitch.TimeBasedDrop {
+	return twitch.TimeBasedDrop{
+		ID: id, Name: id, BenefitType: "DIRECT_ENTITLEMENT",
+		CurrentMinutesWatched: current, RequiredMinutesWatched: required,
+	}
+}
+
+func allRows(active, queued, idle []ActiveDrop) []ActiveDrop {
+	out := append([]ActiveDrop{}, active...)
+	out = append(out, queued...)
+	return append(out, idle...)
+}
+
+// Twitch listed a badge-only "Rustmas 2026" before a six-tier "Rustmas 2026"
+// that the selector had picked. The badge campaign's IDLE row took the name
+// and the farmed campaign never reached the dashboard, so it looked as if
+// nothing was being farmed.
+func TestBuildRows_SameNameIdleCampaignDoesNotHideFarmedOne(t *testing.T) {
+	cfg := &config.Config{GamesToWatch: []string{"Rust"}}
+	badge := rowsCampaign("badge", "Rustmas 2026", badgeOnlyDrop())
+	farm := rowsCampaign("farm", "Rustmas 2026", farmDrop("hammer", 22, 60), farmDrop("box", 22, 120))
+	pick := &PoolEntry{ChannelID: "1", ChannelLogin: "oilrats", Campaigns: []CampaignRef{{ID: "farm"}}}
+
+	active, queued, idle := BuildRows(cfg, []twitch.DropCampaign{badge, farm}, pick, []*PoolEntry{pick})
+
+	rows := allRows(active, queued, idle)
+	if len(rows) != 1 {
+		t.Fatalf("want exactly one row for the name, got %d: %+v", len(rows), rows)
+	}
+	got := rows[0]
+	if got.CampaignID != "farm" || got.Status != "ACTIVE" || got.ChannelLogin != "oilrats" {
+		t.Fatalf("want the farmed campaign as ACTIVE on oilrats, got id=%s status=%s channel=%s",
+			got.CampaignID, got.Status, got.ChannelLogin)
+	}
+	if got.Progress != 22 || got.Required != 60 {
+		t.Fatalf("want progress 22/60, got %d/%d", got.Progress, got.Required)
+	}
+}
+
+// Order must not matter: with the farmed campaign listed first the result
+// was already right, and it has to stay that way.
+func TestBuildRows_SameNameFarmedCampaignListedFirst(t *testing.T) {
+	cfg := &config.Config{GamesToWatch: []string{"Rust"}}
+	farm := rowsCampaign("farm", "Rustmas 2026", farmDrop("hammer", 22, 60))
+	badge := rowsCampaign("badge", "Rustmas 2026", badgeOnlyDrop())
+
+	rows := allRows(BuildRows(cfg, []twitch.DropCampaign{farm, badge}, nil, nil))
+	if len(rows) != 1 || rows[0].CampaignID != "farm" {
+		t.Fatalf("want only the farmable campaign, got %+v", rows)
+	}
+}
+
+// The explanation rows themselves keep working: a lone campaign with
+// nothing open still shows up, and same-named copies of it collapse into
+// one row as before.
+func TestBuildRows_IdleRowsStillShownAndDeduped(t *testing.T) {
+	cfg := &config.Config{GamesToWatch: []string{"Rust"}}
+	a := rowsCampaign("badge-a", "Rustmas 2026", badgeOnlyDrop())
+	b := rowsCampaign("badge-b", "Rustmas 2026", badgeOnlyDrop())
+
+	active, queued, idle := BuildRows(cfg, []twitch.DropCampaign{a, b}, nil, nil)
+	if len(active)+len(queued) != 0 {
+		t.Fatalf("badge-only campaigns must not be active/queued")
+	}
+	if len(idle) != 1 || idle[0].CampaignID != "badge-a" || idle[0].BlockReason != "nothing open" {
+		t.Fatalf("want one IDLE row explaining 'nothing open', got %+v", idle)
+	}
+}
