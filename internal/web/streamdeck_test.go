@@ -89,6 +89,22 @@ func TestBuildStreamDeckSummaryNextGameOnlyRealCampaigns(t *testing.T) {
 	if s.NextGame == nil || s.NextGame.Game != "Rust" || s.NextGame.Source != "offline" || s.NextGame.Rank != 4 {
 		t.Fatalf("next_game = %+v, want Rust offline rank 4", s.NextGame)
 	}
+
+	// auto_claim off: Apex's only drop is complete but unclaimed, so its IDLE
+	// row has no BlockReason. It is finished, not next; Rust still is.
+	camps := map[string]twitch.DropCampaign{
+		"apex": {ID: "apex", Drops: []twitch.TimeBasedDrop{{ID: "a1", RequiredMinutesWatched: 30, CurrentMinutesWatched: 30}}},
+		"rust": {ID: "rust", Drops: []twitch.TimeBasedDrop{{ID: "r1", RequiredMinutesWatched: 60, CurrentMinutesWatched: 5}}},
+	}
+	lookup := func(id string) (twitch.DropCampaign, bool) { c, ok := camps[id]; return c, ok }
+	rows = []drops.ActiveDrop{active,
+		{CampaignID: "apex", GameName: "Apex", Status: "IDLE"},
+		{CampaignID: "rust", GameName: "Rust", Status: "IDLE"},
+	}
+	s = buildStreamDeckSummary(rows, nil, wanted, lookup, time.Now())
+	if s.NextGame == nil || s.NextGame.Game != "Rust" {
+		t.Fatalf("next_game = %+v, want Rust (Apex is finished)", s.NextGame)
+	}
 }
 
 func TestBuildStreamDeckSummaryIdle(t *testing.T) {

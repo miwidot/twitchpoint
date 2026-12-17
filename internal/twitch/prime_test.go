@@ -69,3 +69,14 @@ func TestParsePrimeNoViewerContext(t *testing.T) {
 		t.Fatal("expected error without currentUser")
 	}
 }
+
+// With no channels to ask, a Prime account's credit state is unknown, not "used".
+func TestParsePrimeNoChannels(t *testing.T) {
+	if _, err := parsePrimeStatus(decode(t, `{"currentUser":{"id":"1","hasPrime":true}}`), 0); err == nil {
+		t.Fatal("expected error: credit state unknown without a channel probe")
+	}
+	st, err := parsePrimeStatus(decode(t, `{"currentUser":{"id":"1","hasPrime":false}}`), 0)
+	if err != nil || st.HasPrime || st.Available {
+		t.Fatalf("no Prime: got %+v %v", st, err)
+	}
+}

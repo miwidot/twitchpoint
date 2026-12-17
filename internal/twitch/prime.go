@@ -144,8 +144,12 @@ func parsePrimeStatus(data map[string]interface{}, n int) (PrimeStatus, error) {
 			}
 		}
 	}
-	if n > 0 && !answered {
-		return PrimeStatus{}, fmt.Errorf("no channel answered with viewer data (self is null)")
+	if !answered && (n > 0 || st.HasPrime) {
+		// No channel answered (or none was asked), so canPrimeSubscribe
+		// was never read: "available" can't be told from "used". Report
+		// unknown rather than "used". Without Prime there is nothing to
+		// tell apart, so that answer stands.
+		return PrimeStatus{}, fmt.Errorf("no channel answered with viewer data (self is null or no channels)")
 	}
 	st.Available = st.HasPrime && (freeYes || (!unsubbed && subbedYes))
 	if st.Available {

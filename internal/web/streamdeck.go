@@ -122,10 +122,9 @@ func (s *Server) handleStreamDeck(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	// Plugins poll from another machine on the LAN; this endpoint is
-	// read-only, so allowing any origin is harmless and saves a
-	// browser-based client from a CORS wall.
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	// No CORS header on purpose: the Stream Deck plugin fetches from
+	// Node.js, and the summary (watched channels, Prime state) should not
+	// be readable by arbitrary web pages open in the user's browser.
 	w.Header().Set("Cache-Control", "no-store")
 
 	sum := buildStreamDeckSummary(
@@ -250,6 +249,9 @@ func buildStreamDeckSummary(
 			if r.Status != status || r.BlockReason != "" || norm(r.GameName) == curGame {
 				continue
 			}
+			if status == "IDLE" && !hasOpenDrop(r.CampaignID, campaign, now) {
+				continue
+			}
 			if best == nil {
 				best = r
 				continue
@@ -267,6 +269,24 @@ func buildStreamDeckSummary(
 		sum.NextGame = &StreamDeckGame{Game: best.GameName, Campaign: best.CampaignName, Source: "offline", Rank: rankOf(best.GameName)}
 	}
 	return sum
+}
+
+// hasOpenDrop reports whether a campaign still has a drop that watching
+// can earn right now. An IDLE row can lack a BlockReason although every
+// watch-time drop is complete but unclaimed (auto_claim off); that
+// campaign is finished, not "next". Unknown campaigns count as open.
+func hasOpenDrop(id string, campaign func(string) (twitch.DropCampaign, bool), now time.Time) bool {
+	c, ok := campaign(id)
+	if !ok {
+		return true
+	}
+	for i := range c.Drops {
+		d := &c.Drops[i]
+		if d.RequiredMinutesWatched > 0 && !d.IsClaimed && !d.IsComplete() && d.IsEarnable(now, c.Drops) {
+			return true
+		}
+	}
+	return false
 }
 
 // streakCountPtr turns a snapshot's count into the JSON value: null when

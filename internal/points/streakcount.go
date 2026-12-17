@@ -21,6 +21,11 @@ import (
 const (
 	streakCountMaxAge = 30 * time.Minute
 
+	// streakCountStaleAfter is how long a known count survives failed
+	// re-reads (e.g. Twitch rotated the RewardList hash) before it is
+	// dropped to "unknown", so an expired streak isn't shown forever.
+	streakCountStaleAfter = 2 * time.Hour
+
 	// streakCountAfterBonus is how long to wait after a WATCH_STREAK
 	// PubSub event before re-reading, so Twitch's side has caught up.
 	streakCountAfterBonus = 30 * time.Second
@@ -45,6 +50,9 @@ func (s *Service) refreshStreakCount(ch *channels.State) error {
 	before := ch.Snapshot()
 	ws, err := s.gql.GetWatchStreak(before.ChannelID)
 	if err != nil {
+		if before.StreakCountKnown && time.Since(before.StreakCountAt) >= streakCountStaleAfter {
+			ch.SetStreakCount(0, false)
+		}
 		return err
 	}
 	ch.SetStreakCount(ws.Count, ws.Known)
