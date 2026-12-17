@@ -16,10 +16,20 @@ func (s *Service) BalanceRefreshLoop(stopCh <-chan struct{}) {
 	ticker := time.NewTicker(balanceRefreshInterval)
 	defer ticker.Stop()
 
+	// Streak counts are display-only and nothing else fetches them, so
+	// read them once shortly after start instead of leaving the column
+	// blank for the first five minutes. The delay lets channel IDs resolve.
+	startup := time.After(30 * time.Second)
+
 	for {
 		select {
+		case <-startup:
+			s.RefreshPrime()
+			s.RefreshStreakCounts()
 		case <-ticker.C:
 			s.RefreshBalances()
+			s.primeTick()
+			s.RefreshStreakCounts()
 		case <-stopCh:
 			return
 		}

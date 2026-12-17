@@ -235,13 +235,25 @@ func (s *Service) ApplyProgressUpdate(data twitch.DropProgressData) {
 
 	s.mu.Lock()
 	updated := false
+	// dropChanged: the event is for a different drop than the row showed,
+	// so the previous drop's name must not be carried over to it.
+	dropChanged := false
 	for i := range s.activeDrops {
 		if s.activeDrops[i].CampaignID != data.CampaignID {
 			continue
 		}
 		// If the cached row already targets a different drop, swap to the new one.
-		if data.DropID != "" && resolvedName != "" {
-			s.activeDrops[i].DropName = resolvedName
+		if data.DropID != "" {
+			prev := s.activeDrops[i].DropID
+			dropChanged = prev != "" && prev != data.DropID
+			if resolvedName != "" {
+				s.activeDrops[i].DropName = resolvedName
+			} else if dropChanged {
+				// Moved to a drop we have no name for: don't keep the
+				// previous drop's name next to the new ID.
+				s.activeDrops[i].DropName = ""
+			}
+			s.activeDrops[i].DropID = data.DropID
 		}
 		if resolvedRequired > 0 {
 			s.activeDrops[i].Required = resolvedRequired
@@ -289,8 +301,11 @@ func (s *Service) ApplyProgressUpdate(data twitch.DropProgressData) {
 			if ch, ok := s.channels.Get(pickedCh); ok {
 				snap := ch.Snapshot()
 				if snap.HasActiveDrop {
-					if nextName == "" {
-						nextName = snap.DropName // fall back if cache miss
+					// The channel's name is only a valid fallback for a cache
+					// miss on the same drop; after a drop change it belongs
+					// to the previous drop, so leave the name blank.
+					if nextName == "" && !dropChanged {
+						nextName = snap.DropName
 					}
 					if nextRequired <= 0 {
 						nextRequired = snap.DropRequired

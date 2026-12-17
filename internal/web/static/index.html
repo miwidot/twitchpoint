@@ -313,6 +313,18 @@
         .streak-rail { height: 2px; background: var(--rule); overflow: hidden; }
         .streak-rail > i { display: block; height: 100%; background: var(--accent); }
 
+        /* Watch-streak count column (right of Claims): Twitch's own
+           "N streams in a row". Hidden while unknown; dim when 0. */
+        .streak-count {
+            font-size: 12px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            color: var(--accent);
+            vertical-align: middle;
+            white-space: nowrap;
+        }
+        .streak-count.zero { color: var(--text-dim); font-weight: 400; }
+
         .num { font-variant-numeric: tabular-nums; color: var(--text); }
         .num.pos { color: var(--live); }
         .num.muted { color: var(--text-dim); }
@@ -752,6 +764,7 @@
         <div class="status-line">
             <span>uptime <strong id="uptime">--:--:--</strong></span>
             <span>last sync <strong id="last-sync">--:--:--</strong></span>
+            <span id="prime-line" hidden title="Free Prime Gaming channel sub. Read-only: Twitchpoint never subscribes for you.">prime <strong id="prime-state">—</strong></span>
             <div class="pulse">
                 <span class="pulse-dot"></span>
                 <span>live</span>
@@ -798,10 +811,11 @@
                                     <th>Channel</th>
                                     <th style="width:100px">Status</th>
                                     <th>Game</th>
-                                    <th style="width:110px">Streak</th>
+                                    <th style="width:110px" title="This broadcast's watch-streak bonus hunt">Bonus</th>
                                     <th class="r" style="width:90px">Balance</th>
                                     <th class="r" style="width:80px">Earned</th>
                                     <th class="r" style="width:60px">Claims</th>
+                                    <th class="r" style="width:70px" title="Watch streak, as reported by Twitch">Streak</th>
                                     <th class="r" style="width:90px"></th>
                                 </tr>
                             </thead>
@@ -1131,6 +1145,19 @@
             return (n/1000000).toFixed(2).replace(/\.0+$/, '') + 'M';
         }
 
+        // Watch-streak count from Twitch, in its own column right of Claims.
+        // null = not fetched yet or no streak on record: a dash rather than
+        // a 0 we don't actually know.
+        function streakCountBadge(n) {
+            if (n == null) return el('span', { class: 'num muted', text: '\u2014' });
+            return el('span', {
+                class: 'streak-count' + (n === 0 ? ' zero' : ''),
+                title: n === 0 ? 'No watch streak running on this channel'
+                               : 'Watch streak: ' + n + ' streams in a row (as reported by Twitch)',
+                text: '\u{1F525}' + n,
+            });
+        }
+
         // ─── Render: channels table ──────────────────────────────
         function renderChannels() {
             const body = $('#channels-body');
@@ -1146,7 +1173,7 @@
 
             if (list.length === 0) {
                 const tr = el('tr', null,
-                    el('td', { colspan: '9', style: 'padding:24px;text-align:center;color:var(--text-dim)', text: 'no channels — press N to add one' })
+                    el('td', { colspan: '10', style: 'padding:24px;text-align:center;color:var(--text-dim)', text: 'no channels — press N to add one' })
                 );
                 body.appendChild(tr);
                 $('#streams-meta').textContent = '0';
@@ -1219,6 +1246,7 @@
                     el('td', { class: 'r' }, c.claims > 0
                         ? el('span', { class: 'num', text: String(c.claims) })
                         : el('span', { class: 'num muted', text: '—' })),
+                    el('td', { class: 'r' }, streakCountBadge(c.streak_count)),
                     el('td', { class: 'r' },
                         el('div', { class: 'row-actions' },
                             el('button', {
@@ -1446,6 +1474,20 @@
             $('#version').textContent = s.version ? 'v' + s.version : 'v—';
             $('#uptime').textContent = s.uptime || '--:--:--';
             $('#last-sync').textContent = new Date().toLocaleTimeString('en-GB');
+
+            // Prime sub credit. Hidden until read, or without Prime.
+            const p = s.prime;
+            const pl = $('#prime-line'), ps = $('#prime-state');
+            pl.hidden = !(p && p.has_prime);
+            if (p && p.has_prime) {
+                const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+                let text = p.available ? 'free sub ready'
+                         : p.renews_at ? 'used · back ' + day(p.renews_at) : 'used';
+                const ends = (p.subs || []).filter(x => x.ends_at);
+                if (ends.length) text += ' · ' + ends.map(x => x.channel + ' ends ' + day(x.ends_at)).join(', ');
+                ps.textContent = text;
+                ps.style.color = p.available ? 'var(--accent)' : '';
+            }
 
             // update banner — built via DOM so URLs can't sneak HTML in
             const banner = $('#update-banner');

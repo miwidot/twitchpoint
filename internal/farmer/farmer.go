@@ -728,6 +728,7 @@ func (f *Farmer) handleEvent(evt twitch.FarmerEvent) {
 			if data.ReasonCode == "WATCH_STREAK" {
 				ch.MarkStreakClaimed()
 				go f.points.FillSpadeSlots()
+				f.points.RefreshStreakCountSoon(ch)
 			}
 		} else {
 			channelName := f.points.ResolveChannelName(evt.ChannelID)
@@ -961,6 +962,12 @@ func (f *Farmer) GetChannels() []channels.Snapshot {
 // channel the drops watcher currently owns.
 func (f *Farmer) StreakStatus(snap channels.Snapshot) points.StreakStatus {
 	return f.points.StreakStatus(snap)
+}
+
+// PrimeStatus returns the last Prime sub-credit read (nil if none yet)
+// and when it was taken. Display only.
+func (f *Farmer) PrimeStatus() (*twitch.PrimeStatus, time.Time) {
+	return f.points.PrimeStatus()
 }
 
 // GetLogs returns the recent log entries.

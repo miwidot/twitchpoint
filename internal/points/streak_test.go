@@ -146,3 +146,26 @@ func TestMMSS(t *testing.T) {
 		}
 	}
 }
+
+func TestNeedsStreakCount(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name string
+		snap channels.Snapshot
+		want bool
+	}{
+		{"no channel ID yet", channels.Snapshot{}, false},
+		{"never fetched", channels.Snapshot{ChannelID: "1"}, true},
+		{"fresh", channels.Snapshot{ChannelID: "1", StreakCountAt: now.Add(-5 * time.Minute)}, false},
+		{"stale", channels.Snapshot{ChannelID: "1", StreakCountAt: now.Add(-31 * time.Minute)}, true},
+		{"bonus since last read", channels.Snapshot{ChannelID: "1",
+			StreakCountAt: now.Add(-5 * time.Minute), StreakClaimedAt: now.Add(-1 * time.Minute)}, true},
+		{"bonus before last read", channels.Snapshot{ChannelID: "1",
+			StreakCountAt: now.Add(-1 * time.Minute), StreakClaimedAt: now.Add(-5 * time.Minute)}, false},
+	}
+	for _, c := range cases {
+		if got := needsStreakCount(c.snap, now); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
