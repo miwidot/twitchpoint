@@ -99,6 +99,10 @@ export class Poller {
 	private settings: PollerSettings = { ...DEFAULT_SETTINGS };
 	private timer: NodeJS.Timeout | undefined;
 	private inFlight: Promise<void> | undefined;
+	/** Bumped on reconfigure: a fetch from an older run must not land. */
+	private generation = 0;
+	/** False after stop(): a fetch that settles later must not reschedule. */
+	private running = false;
 	private failures = 0;
 	private lastGood: Summary | undefined;
 	state: PollState = { kind: "loading" };
@@ -111,12 +115,18 @@ export class Poller {
 			intervalSec: clampSec(partial.intervalSec, LIMITS.intervalSec, this.settings.intervalSec),
 			idleIntervalSec: clampSec(partial.idleIntervalSec, LIMITS.idleIntervalSec, this.settings.idleIntervalSec),
 		};
+		const urlChanged = next.baseUrl !== this.settings.baseUrl;
 		const changed =
-			next.baseUrl !== this.settings.baseUrl ||
+			urlChanged ||
 			next.intervalSec !== this.settings.intervalSec ||
 			next.idleIntervalSec !== this.settings.idleIntervalSec;
 		this.settings = next;
-		if (changed && this.timer) {
+		if (urlChanged) {
+			// Orphan any request still running against the old server.
+			this.generation++;
+			this.inFlight = undefined;
+		}
+		if (changed && this.running) {
 			this.failures = 0;
 			this.lastGood = undefined;
 			void this.refreshNow();
@@ -128,11 +138,13 @@ export class Poller {
 	}
 
 	start(): void {
-		if (this.timer) return;
+		if (this.running) return;
+		this.running = true;
 		this.schedule(0);
 	}
 
 	stop(): void {
+		this.running = false;
 		clearTimeout(this.timer);
 		this.timer = undefined;
 	}
@@ -150,24 +162,35 @@ export class Poller {
 
 	private async tick(): Promise<void> {
 		if (!this.inFlight) {
-			this.inFlight = (async () => {
+			const gen = this.generation;
+			const run = (async () => {
+				let summary: Summary | undefined;
+				let error: unknown;
 				try {
-					const summary = await fetchSummary(this.settings.baseUrl);
+					summary = await fetchSummary(this.settings.baseUrl);
+				} catch (err) {
+					error = err;
+				}
+				if (gen !== this.generation) return; // settings changed meanwhile
+				this.inFlight = undefined;
+				if (summary) {
 					this.failures = 0;
 					this.lastGood = summary;
 					this.state = { kind: "ok", summary, at: new Date() };
-				} catch (err) {
+				} else {
 					this.failures++;
 					if (!this.lastGood || this.failures >= FAILURES_BEFORE_ERROR) {
-						this.state = { kind: "error", message: describe(err), last: this.lastGood };
+						this.state = { kind: "error", message: describe(error), last: this.lastGood };
 					}
-				} finally {
-					this.inFlight = undefined;
 				}
 				this.onUpdate(this.state);
 			})();
+			this.inFlight = run;
 		}
+		const gen = this.generation;
 		await this.inFlight;
+		// A reconfigure or stop() during the fetch owns scheduling now.
+		if (!this.running || gen !== this.generation) return;
 		this.schedule(nextDelaySec(this.state, this.settings) * 1000);
 	}
 }

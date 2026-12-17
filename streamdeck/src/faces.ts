@@ -79,7 +79,11 @@ export function faceFor(field: Field, s: Summary, now: Date = new Date()): KeyFa
 			const left = d.campaign_remaining_minutes;
 			if (left <= 0) return { label: l, value: t("Done"), sub: d.game };
 			if (d.finishes_after_campaign_end) return { label: l, value: formatMinutes(left), sub: t("ends before!"), tone: "warn" };
-			return { label: l, value: formatMinutes(left), sub: `≈ ${formatFinishClock(left, now, locale())}` };
+			// The ETA is relative to when the server took the snapshot, not to
+			// this render: a snapshot re-shown after a failed poll keeps its clock.
+			const taken = Date.parse(s.generated_at);
+			const base = Number.isFinite(taken) ? new Date(taken) : now;
+			return { label: l, value: formatMinutes(left), sub: `≈ ${formatFinishClock(left, base, locale())}` };
 		}
 		case "next-game": {
 			const g = s.next_game;

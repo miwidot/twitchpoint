@@ -123,6 +123,7 @@
 			let ws;
 			let pluginUUID;
 			let settings = {};
+			let loaded = false; // true once didReceiveGlobalSettings has filled the form
 			let keySettings = {}; // this key only (setSettings), unlike the global settings above
 
 			function clampField(key, raw) {
@@ -166,6 +167,9 @@
 			// Runs on the Save button, Enter, leaving a field, and shortly after
 			// typing stops in the URL box, so closing the panel never loses edits.
 			function commit({ fixNumbers = true } = {}) {
+				// Until the saved settings have arrived the form shows defaults;
+				// saving then would overwrite the real ones with them.
+				if (!loaded) return;
 				const url = document.getElementById("baseUrl");
 				settings.baseUrl = url.value.trim() || DEFAULT_URL;
 				for (const key of Object.keys(FIELDS)) {
@@ -244,6 +248,7 @@
 					const msg = JSON.parse(e.data);
 					if (msg.event === "didReceiveGlobalSettings") {
 						settings = msg.payload?.settings || {};
+						loaded = true;
 						render();
 					} else if (msg.event === "didReceiveSettings") {
 						keySettings = msg.payload?.settings || {};

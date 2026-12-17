@@ -166,3 +166,59 @@ test("prime highlight: only when Twitch says the free sub is ready", () => {
 	assert.ok(!renderKey(face).includes("#00a8e1"), "no band unless the key asks for it");
 	assert.ok(renderKey({ ...face, primeReady: true }).includes('height="10" fill="#00a8e1"'));
 });
+
+test("finish clock is relative to the snapshot, not the render", () => {
+	const at = new Date(summary.generated_at);
+	const fresh = faceFor("campaign-eta", summary, at).sub;
+	const replayed = faceFor("campaign-eta", summary, new Date(at.getTime() + 60_000)).sub;
+	assert.equal(replayed, fresh);
+});
+
+test("footer is fitted by width, so a short rank survives", () => {
+	const s = structuredClone(summary);
+	s.next_game = { game: "Rust", source: "offline", rank: 4 };
+	const svg = renderKey(faceFor("next-game", s));
+	assert.match(svg, /· #4</);
+});
+
+test("poller: no polling after stop, no stale server after reconfigure", async () => {
+	const { Poller } = await import("../src/poller.js");
+	const realFetch = globalThis.fetch;
+	const pending: Array<{ url: string; resolve: (r: Response) => void }> = [];
+	globalThis.fetch = ((url: string) =>
+		new Promise<Response>((resolve) => pending.push({ url: String(url), resolve }))) as typeof fetch;
+	const reply = (i: number, game: string) =>
+		pending[i].resolve(new Response(JSON.stringify({ ...summary, next_game: { game, source: "queue", rank: 1 } })));
+	const tick = () => new Promise((r) => setTimeout(r, 5));
+	try {
+		const updates: string[] = [];
+		const p = new Poller((st) => updates.push(st.kind === "ok" ? (st.summary.next_game?.game ?? "") : st.kind));
+		p.configure({ baseUrl: "http://a:1" });
+		p.start();
+		await tick();
+		assert.equal(pending.length, 1);
+
+		// Switch servers while A's request is still running: B is asked at
+		// once, and A's late answer is thrown away.
+		p.configure({ baseUrl: "http://b:2" });
+		await tick();
+		assert.equal(pending.length, 2);
+		assert.match(pending[1].url, /^http:\/\/b:2\//);
+		reply(0, "from-a");
+		reply(1, "from-b");
+		await tick();
+		assert.deepEqual(updates, ["from-b"]);
+
+		// Stop while a request is in flight: when it settles, nothing is rescheduled.
+		const before = pending.length;
+		const inflight = p.refreshNow();
+		p.stop();
+		reply(pending.length - 1, "late");
+		await inflight;
+		await tick();
+		assert.equal(pending.length, before + 1);
+		assert.equal((p as unknown as { timer: unknown }).timer, undefined);
+	} finally {
+		globalThis.fetch = realFetch;
+	}
+});

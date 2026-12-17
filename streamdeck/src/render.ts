@@ -256,7 +256,7 @@ export function renderKey(face: KeyFace): string {
 	}
 
 	const sub = face.sub
-		? `<text x="72" y="${hasBar ? 136 : 132}" font-size="16" fill="${tone === "warn" ? COLORS.warn : COLORS.label}" text-anchor="middle">${escapeXml(wrap(face.sub, 15, 1)[0] ?? "")}</text>`
+		? `<text x="72" y="${hasBar ? 136 : 132}" font-size="16" fill="${tone === "warn" ? COLORS.warn : COLORS.label}" text-anchor="middle">${escapeXml(cutToWidth(face.sub, 16, MAX_TEXT_WIDTH, 1)[0] ?? "")}</text>`
 		: "";
 
 	return (
