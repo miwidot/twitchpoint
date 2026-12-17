@@ -728,6 +728,7 @@ func (f *Farmer) handleEvent(evt twitch.FarmerEvent) {
 			if data.ReasonCode == "WATCH_STREAK" {
 				ch.MarkStreakClaimed()
 				go f.points.FillSpadeSlots()
+				f.points.RefreshStreakCountSoon(ch)
 			}
 		} else {
 			channelName := f.points.ResolveChannelName(evt.ChannelID)
