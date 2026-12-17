@@ -104,25 +104,46 @@ func BuildRows(
 		}
 	}
 
-	queueIdx := 1
-	seenWatchableNames := make(map[string]bool) // dedup sub-only-deduped campaign noise (e.g. 9× "S5 Support ABI Partners")
-	for _, c := range campaigns {
+	// shown applies the gates every row has to pass.
+	shown := func(c twitch.DropCampaign) bool {
 		if c.Status != "" && c.Status != "ACTIVE" {
-			continue
+			return false
 		}
 		if !c.EndAt.IsZero() && !c.EndAt.After(time.Now()) {
-			continue
+			return false
 		}
 		// wanted_games strict whitelist — same gate as the Selector.
 		// When the user has explicit priority games set, the UI shouldn't
 		// surface campaigns from other games (they're not farmable anyway
 		// per the strict filter, so listing them is noise).
 		if useAutoMarker && !wantedSet[strings.ToLower(strings.TrimSpace(c.GameName))] {
-			continue
+			return false
 		}
+		return true
+	}
 
+	// blockOf classifies a campaign that cannot be farmed; "" means it takes
+	// the regular row path below.
+	//
+	// A wanted-game campaign that cannot be farmed is now surfaced
+	// instead of silently dropped, so the user can see WHY. Both gates
+	// (eligibility — same parity as Selector.filterEligibleCampaigns —
+	// and "nothing watchable") feed one classification:
+	//
+	//   BLOCKED = the user has to act (game account not linked). Shown
+	//             prominently, because this silently costs drops.
+	//   IDLE    = harmless: every drop already claimed, or nothing in
+	//             its time window right now. No action needed.
+	//
+	// Campaigns of games that are NOT in the wanted list keep being
+	// hidden — surfacing those would just be noise. Disabled and
+	// completed campaigns keep their own status.
+	blockOf := func(c twitch.DropCampaign) (status, reason string) {
+		if cfg.IsCampaignDisabled(c.ID) || cfg.IsCampaignCompleted(c.ID) {
+			return "", ""
+		}
 		// Campaigns with no watchable drops (sub-only, or all drops claimed)
-		// can't be farmed. Needed by the block classification below.
+		// can't be farmed.
 		hasWatchable := false
 		for _, d := range c.Drops {
 			if d.RequiredMinutesWatched > 0 && !d.IsClaimed {
@@ -130,38 +151,50 @@ func BuildRows(
 				break
 			}
 		}
-
-		// A wanted-game campaign that cannot be farmed is now surfaced
-		// instead of silently dropped, so the user can see WHY. Both gates
-		// (eligibility — same parity as Selector.filterEligibleCampaigns —
-		// and "nothing watchable") feed one classification:
-		//
-		//   BLOCKED = the user has to act (game account not linked). Shown
-		//             prominently, because this silently costs drops.
-		//   IDLE    = harmless: every drop already claimed, or nothing in
-		//             its time window right now. No action needed.
-		//
-		// Campaigns of games that are NOT in the wanted list keep being
-		// hidden — surfacing those would just be noise. Disabled and
-		// completed campaigns keep their own status.
-		blockStatus, blockReason := "", ""
-		if reason := rewardSkipReason(cfg, c); reason != "" {
-			blockStatus, blockReason = "IDLE", "skipped: "+reason
-		} else if !c.IsAccountConnected && !hasBadgeOrEmoteBenefit(c) {
-			blockStatus, blockReason = "BLOCKED", "account not linked"
-		} else if !hasWatchable {
-			blockStatus, blockReason = "IDLE", "nothing open"
+		if skip := rewardSkipReason(cfg, c); skip != "" {
+			return "IDLE", "skipped: " + skip
 		}
-		if blockStatus != "" && !cfg.IsCampaignDisabled(c.ID) && !cfg.IsCampaignCompleted(c.ID) {
+		if !c.IsAccountConnected && !hasBadgeOrEmoteBenefit(c) {
+			return "BLOCKED", "account not linked"
+		}
+		if !hasWatchable {
+			return "IDLE", "nothing open"
+		}
+		return "", ""
+	}
+
+	// Twitch can run two different campaigns under one name for the same
+	// game (seen with Rust: a badge-only "Rustmas 2026" next to a six-tier
+	// "Rustmas 2026" that was being farmed). Remember which names have a
+	// regular row, so the IDLE/BLOCKED row of the other one cannot take the
+	// name first and hide the campaign that is actually being watched.
+	regularNames := make(map[string]bool)
+	for _, c := range campaigns {
+		if shown(c) {
+			if status, _ := blockOf(c); status == "" {
+				regularNames[c.Name] = true
+			}
+		}
+	}
+
+	queueIdx := 1
+	seenWatchableNames := make(map[string]bool) // dedup sub-only-deduped campaign noise (e.g. 9× "S5 Support ABI Partners")
+	seenBlockedNames := make(map[string]bool)   // same dedup for the IDLE/BLOCKED rows
+	for _, c := range campaigns {
+		if !shown(c) {
+			continue
+		}
+
+		if blockStatus, blockReason := blockOf(c); blockStatus != "" {
 			if !useAutoMarker {
 				// No wanted list configured — keep the previous behaviour
 				// of hiding non-farmable campaigns entirely.
 				continue
 			}
-			if seenWatchableNames[c.Name] {
+			if regularNames[c.Name] || seenBlockedNames[c.Name] {
 				continue
 			}
-			seenWatchableNames[c.Name] = true
+			seenBlockedNames[c.Name] = true
 			row := campaignToRow(c, pinnedID)
 			row.Status = blockStatus
 			row.BlockReason = blockReason
