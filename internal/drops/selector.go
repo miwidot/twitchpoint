@@ -147,8 +147,8 @@ func (s *Selector) filterEligibleCampaigns(campaigns []twitch.DropCampaign) []tw
 				continue
 			}
 			count++
-			s.diagFn("[Drops/Diag] wanted-game in candidates: name=%q game=%q status=%q connected=%t inInventory=%t drops=%d endAt=%s",
-				c.Name, c.GameName, c.Status, c.IsAccountConnected, c.InInventory, len(c.Drops), c.EndAt.Format(time.RFC3339))
+			s.diagFn("[Drops/Diag] wanted-game in candidates: name=%q game=%q status=%q connected=%t inInventory=%t drops=%d allowChannels=%d endAt=%s",
+				c.Name, c.GameName, c.Status, c.IsAccountConnected, c.InInventory, len(c.Drops), len(c.Channels), c.EndAt.Format(time.RFC3339))
 		}
 		s.diagFn("[Drops/Diag] wanted-game total in candidates: %d", count)
 	}
