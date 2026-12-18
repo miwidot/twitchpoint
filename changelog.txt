@@ -1,3 +1,51 @@
+== 2026-12-18 13:14 == Release v2.6.3 ==
+
+Adds the watch-streak count to the dashboard. Version string 2.6.2 ->
+2.6.3 in cmd/twitchpoint/main.go (also the single source the Windows
+installer reads its -DVERSION from).
+
+PR #34 by XRay205 — show each channel's watch streak as Twitch reports it.
+
+  internal/twitch/gql.go
+    GetWatchStreak reads channel.self.watchStreakMilestone through the
+    RewardList persisted query. This corrects what streak.go used to
+    claim: the count IS reachable, just not on CommunityPointsProperties
+    where it was probed for on 2026-11-13. parseWatchStreak is split out
+    so the response shape is testable without a network call, and it
+    honours the milestone's own state field (ACTIVE / NONE) rather than
+    inferring "no streak" from the object shape — NONE means no streak
+    whatever value says.
+
+  internal/points/streakcount.go
+    One read per channel every 30 minutes, 500ms apart, plus one 30s
+    after a WATCH_STREAK bonus lands (the only moment the count can go
+    up). A known count survives failed re-reads for 2 hours before it is
+    dropped to unknown, so a rotated query hash does not leave a stale
+    number on screen forever. Failures are summarised once per pass.
+
+  internal/channels/state.go, internal/web/server.go, static/index.html
+    StreakCount / StreakCountKnown / StreakCountAt on the channel state,
+    streak_count (null when unknown) on /api/channels, and a Streak
+    column right of Claims showing the count. The existing column that
+    tracks the CURRENT broadcast's bonus hunt is renamed Bonus, so the
+    dashboard no longer has two things called Streak.
+
+Verified on this host before release, on one instance only (the other two
+kept running the v2.6.2 release):
+
+  - 21 of 21 channels answered, no failures, whole sweep took 8 seconds
+  - counts ranged 133 down to 0, tracking how long each channel has been
+    farmed; a channel that came online later was picked up at 12:43
+  - 35 minutes with no "streak count refresh failed" and no
+    PersistedQueryNotFound
+  - the points loop kept its 5-minute cadence exactly (13:00:25,
+    13:05:25, 13:10:25), so the added requests do not delay the balance
+    refresh they share a goroutine with
+
+Note on what was NOT proven: a successful re-read logs nothing when the
+count is unchanged, so the 30-minute repeat could not be observed
+directly — only the absence of failures over that window.
+
 == 2026-12-18 12:32 == Release v2.6.2 ==
 
 Two drops fixes. Version string 2.6.1 -> 2.6.2 in cmd/twitchpoint/main.go
