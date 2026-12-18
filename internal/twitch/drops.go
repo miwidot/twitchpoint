@@ -265,12 +265,18 @@ func (g *GQLClient) GetDropsInventory(wantedGames []string) ([]DropCampaign, err
 		inventoryCampaignIDs[ic.ID] = true
 	}
 
+	// Details are fetched for EVERY active/upcoming campaign, including the
+	// ones already in the inventory. Skipping those looks like an easy
+	// saving, but an Inventory entry carries progress and not always the
+	// allow-list, and a campaign whose allow-list is missing is treated by
+	// the selector as "any channel streaming the game". It then parks on a
+	// channel that is not taking part and never earns a minute (Fortnite
+	// "The Girlies Cup" sat at 2/30 on the official fortnite channel). The
+	// extra requests are batched, so the cost is a larger batch rather than
+	// more round-trips.
 	now := time.Now()
 	var needDetails []string
 	for _, dc := range dashboardCampaigns {
-		if inventoryCampaignIDs[dc.ID] {
-			continue
-		}
 		if dc.Status != "" && dc.Status != "ACTIVE" && dc.Status != "UPCOMING" {
 			continue
 		}
@@ -310,6 +316,9 @@ func (g *GQLClient) GetDropsInventory(wantedGames []string) ([]DropCampaign, err
 			for _, ic := range inventoryCampaigns {
 				if ic.ID == id {
 					ic.InInventory = true
+					if details, ok := detailsByID[id]; ok {
+						fillAllowListFromDetails(&ic, details)
+					}
 					dashboardCampaigns[i] = ic
 					break
 				}
@@ -368,6 +377,15 @@ func (g *GQLClient) GetDropsInventory(wantedGames []string) ([]DropCampaign, err
 	}
 
 	return dashboardCampaigns, nil
+}
+
+// fillAllowListFromDetails copies the participating-channel list from a
+// DropCampaignDetails result onto an Inventory entry that came back without
+// one. An Inventory entry that already names channels is left alone.
+func fillAllowListFromDetails(inv *DropCampaign, details DropCampaign) {
+	if len(inv.Channels) == 0 && len(details.Channels) > 0 {
+		inv.Channels = append([]DropChannel(nil), details.Channels...)
+	}
 }
 
 // Persisted-query SHA256 hashes for the Twitch GraphQL operations we use
