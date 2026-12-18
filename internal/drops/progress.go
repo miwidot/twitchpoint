@@ -114,10 +114,7 @@ func (s *Service) PollProgressOnce() {
 		s.mu.Lock()
 		s.lastProgressUpdate = time.Now()
 		s.mu.Unlock()
-		if s.writeLogFile != nil {
-			s.writeLogFile(fmt.Sprintf("[Drops/Poll] session drop %s (%d/%d min) is not part of campaign %s — ignored",
-				session.DropID, session.CurrentMinutesWatched, session.RequiredMinutesWatched, pickedCampID))
-		}
+		s.refreshRowFromInventory(pickedCampID, session)
 	}
 
 	// When poll says the current drop is at 100%, do TWO things:
@@ -352,6 +349,74 @@ func (s *Service) LookupCampaignByDropID(dropID string) string {
 		}
 	}
 	return ""
+}
+
+// refreshRowFromInventory keeps the pick's row live while the session names
+// another campaign's drop. Ignoring those minutes is right, but on its own it
+// leaves the row at the last inventory value until the next 15-minute cycle,
+// so the dashboard shows the pick standing still while it is being credited.
+// One Inventory query a minute gives the real minutes of the drop the row
+// shows (row.DropID); nothing is written when that value isn't available.
+func (s *Service) refreshRowFromInventory(campaignID string, session *twitch.CurrentDropSession) {
+	s.mu.RLock()
+	dropID := ""
+	for _, r := range s.activeDrops {
+		if r.CampaignID == campaignID {
+			dropID = r.DropID
+			break
+		}
+	}
+	s.mu.RUnlock()
+
+	var (
+		p   twitch.DropProgressData
+		ok  bool
+		err error
+		inv *twitch.DropCampaign
+	)
+	if dropID != "" {
+		inv, err = s.gql.GetInventoryCampaign(campaignID)
+		if err == nil {
+			p, ok = liveDropProgress(campaignID, dropID, inv)
+		}
+	}
+
+	if s.writeLogFile != nil {
+		msg := fmt.Sprintf("[Drops/Poll] session drop %s (%d/%d min) is not part of campaign %s — ignored",
+			session.DropID, session.CurrentMinutesWatched, session.RequiredMinutesWatched, campaignID)
+		switch {
+		case err != nil:
+			msg += fmt.Sprintf("; inventory read failed, row kept: %v", err)
+		case ok:
+			msg += fmt.Sprintf("; inventory: %d/%d", p.CurrentMinutesWatched, p.RequiredMinutesWatched)
+		default:
+			msg += "; no inventory value for the row's drop, row kept"
+		}
+		s.writeLogFile(msg)
+	}
+	if ok {
+		s.ApplyProgressUpdate(p)
+	}
+}
+
+// liveDropProgress returns the inventory minutes of one drop of the
+// campaign. It never switches to another drop: the row keeps the drop it
+// was built for until the next inventory cycle rebuilds it.
+func liveDropProgress(campaignID, dropID string, inv *twitch.DropCampaign) (twitch.DropProgressData, bool) {
+	if inv == nil || dropID == "" {
+		return twitch.DropProgressData{}, false
+	}
+	for _, d := range inv.Drops {
+		if d.ID == dropID {
+			return twitch.DropProgressData{
+				CampaignID:             campaignID,
+				DropID:                 dropID,
+				CurrentMinutesWatched:  d.CurrentMinutesWatched,
+				RequiredMinutesWatched: d.RequiredMinutesWatched,
+			}, true
+		}
+	}
+	return twitch.DropProgressData{}, false
 }
 
 func (s *Service) campaignOwnsDrop(campaignID, dropID string) bool {
