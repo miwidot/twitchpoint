@@ -1,3 +1,54 @@
+== 2026-12-18 12:32 == Release v2.6.2 ==
+
+Two drops fixes. Version string 2.6.1 -> 2.6.2 in cmd/twitchpoint/main.go
+(also the single source the Windows installer reads its -DVERSION from).
+
+PR #33 by XRay205 — a sibling campaign's session minutes no longer land on
+the picked drop.
+
+  internal/drops/progress.go, process.go, service.go
+    DropCurrentSession can report a drop from a DIFFERENT campaign than the
+    one being farmed. Those minutes were written onto the pick's row: on
+    Rocket League "Drop Rush" the session reported 8584 minutes against a
+    60-minute drop, so the row showed 8584/60 (100%, 0 min left). The
+    session is now ignored unless the pick's campaign owns the drop; only
+    lastProgressUpdate is refreshed so the silent-pick re-pick does not
+    fire. Claiming is untouched — progressFromSession already returns
+    done=false for a drop the pick does not own, so the 100% branch cannot
+    be reached by foreign minutes.
+
+    The guard reads the pick's campaign from the new currentPickCampID,
+    committed under the same lock as currentPickID in processOnce, rather
+    than from the stall baseline, which is only snapshotted later in the
+    cycle and would name the previous pick right after a re-pick.
+
+    A drop change also no longer carries the previous drop's name: the row
+    clears DropName when it has none for the new ID, and the channel mirror
+    only falls back to the channel's stored name for a cache miss on the
+    SAME drop.
+
+PR #36, extracted from the closed PR #32 (co-authored by Josh2) — a
+campaign keeps its participating-channel list once it is in progress.
+
+  internal/twitch/drops.go, internal/drops/selector.go
+    In-progress campaigns took their data from the Inventory entry alone
+    and never fetched DropCampaignDetails. An Inventory entry without an
+    allow-list made the selector treat the campaign as "any channel
+    streaming the game", which can park the miner on a channel that is not
+    taking part and never earns a minute (reported as Fortnite "The
+    Girlies Cup" at 2/30 on the official fortnite channel). Details are now
+    fetched for every active/upcoming campaign and the allow-list is copied
+    onto an entry that lacks one. The candidates diag line logs
+    allowChannels=N so a missing list is visible in the file log.
+
+    Measured read-only against three live accounts before merging: details
+    fetched goes 153 -> 160 of 160, which at batch size 20 is the same 8
+    batches, so no extra round-trips; every run completed without partial
+    failure. The allow-list outcome did not change on those accounts (the
+    inventory campaigns without a list have none in the details either), so
+    this is insurance against the reported failure mode rather than a fix
+    with a reproducible effect here.
+
 == 2026-12-13 02:25 == Release v2.6.1 ==
 
 Bugfix release on top of v2.6.0. Version string 2.6.0 -> 2.6.1 in
