@@ -1,3 +1,81 @@
+== 2026-12-18 16:20 == Release v2.6.4 ==
+
+Two dashboard display fixes. Nothing about what the miner farms changes;
+both bugs made the dashboard show something other than what was actually
+happening. Version string 2.6.3 -> 2.6.4 in cmd/twitchpoint/main.go (also
+the single source the Windows installer reads its -DVERSION from).
+
+PR #37 by XRay205 — a same-named idle campaign no longer hides the farmed one.
+
+  internal/drops/rows.go
+    Twitch can run two different campaigns under one name for the same
+    game (seen on Rust: a badge-only "Rustmas 2026" next to a six-tier
+    "Rustmas 2026" that was being farmed). BuildRows shows one row per
+    campaign name, and the IDLE/BLOCKED explanation rows shared the
+    dedup set with the regular rows. Whichever campaign Twitch listed
+    first took the name, so the badge campaign's "nothing open" row
+    hid the campaign that was actually being watched. The selector was
+    never involved — the minutes went up in the inventory the whole
+    time, only the dashboard said otherwise.
+
+    The explanation rows now get their own dedup set, and an
+    explanation row is dropped when a campaign of the same name gets a
+    regular row. The classification itself is unchanged, only moved
+    into a helper so the pre-pass and the row loop apply the same
+    rules.
+
+  internal/drops/rows_test.go
+    New. TestBuildRows_SameNameIdleCampaignDoesNotHideFarmedOne fails
+    on v2.6.3 and passes with the fix; verified here by running it
+    against plain v2.6.3. Two further tests guard the order-independence
+    and the existing idle-row dedup, both of which already held before.
+
+PR #38 by XRay205 — the pick's row stays live while the session names a
+foreign drop.
+
+  internal/drops/progress.go
+    Follow-up to #33. Since #33 a DropCurrentSession drop belonging to
+    another campaign is ignored, which is correct — writing its minutes
+    onto the pick produced readings like 8584/60. But on some accounts
+    Twitch names the same foreign drop on every poll for hours, and the
+    row then had no live source at all: it sat at the last inventory
+    value until the 15-minute cycle rebuilt it. The dashboard showed
+    41/60 while the inventory already said 46/60, then jumped.
+
+    In that case PollProgressOnce now reads the pick's campaign from
+    one Inventory query and applies the real minutes of the drop the
+    row already shows (row.DropID, added in #33). It never switches the
+    row to a different drop; that stays with the inventory cycle.
+    Nothing is written when the campaign has no inventory entry, the
+    row has no DropID, or the query fails — the row then keeps its
+    value exactly as before. The "— ignored" file-log line stays and
+    is extended with the outcome.
+
+  internal/twitch/drops.go
+    New GQLClient.GetInventoryCampaign: a single Inventory query
+    without dashboard or details, returning one campaign's in-progress
+    entry. Costs one query per minute per account, and only while the
+    session names a foreign drop.
+
+  internal/drops/progress_live_test.go
+    New. Covers that the row's own drop decides (not the first drop of
+    the inventory entry), that a missing entry / missing DropID / drop
+    absent from the entry all yield no value, and that a row held at
+    34/60 follows the inventory to 46/60 with its name kept.
+
+Verified before merging: go vet and go test ./... green on each branch
+and on the two merged together, which also merge without conflict. The
+new code in both PRs is gofmt-clean; rows.go and internal/twitch/drops.go
+were already not gofmt-clean before these changes (struct alignment) and
+were deliberately left alone to keep the diffs readable.
+
+Note on what was NOT fixed: with two same-named campaigns that BOTH have
+watch-time drops, the campaign Twitch lists first still takes the row,
+even when the other one is the pick. That race lives among the regular
+rows and is untouched by #37, which only separates the explanation rows.
+It produces the same symptom. A reproducing test was handed back to the
+author on #37 for a follow-up.
+
 == 2026-12-18 13:14 == Release v2.6.3 ==
 
 Adds the watch-streak count to the dashboard. Version string 2.6.2 ->
