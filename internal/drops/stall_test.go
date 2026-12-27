@@ -31,6 +31,7 @@ func TestStallTracker_ProgressAdvanced_NoCooldown(t *testing.T) {
 	s := NewStallTracker(nil)
 	pick := &PoolEntry{ChannelID: "ch1", Campaigns: []CampaignRef{{ID: "c1"}}}
 	s.SnapshotPick(pick, []twitch.DropCampaign{makeCampaign("c1", "d1", 5, 60, false)})
+	aged(s)
 	// Next cycle: progress went 5 → 7
 	s.Apply([]twitch.DropCampaign{makeCampaign("c1", "d1", 7, 60, false)})
 	if _, in := s.ActiveSkipSet()["ch1"]; in {
@@ -42,6 +43,7 @@ func TestStallTracker_ProgressStalled_AddsCooldown(t *testing.T) {
 	s := NewStallTracker(nil)
 	pick := &PoolEntry{ChannelID: "ch1", Campaigns: []CampaignRef{{ID: "c1"}}}
 	s.SnapshotPick(pick, []twitch.DropCampaign{makeCampaign("c1", "d1", 5, 60, false)})
+	aged(s)
 	// Next cycle: still 5
 	s.Apply([]twitch.DropCampaign{makeCampaign("c1", "d1", 5, 60, false)})
 	if _, in := s.ActiveSkipSet()["ch1"]; !in {
@@ -54,9 +56,11 @@ func TestStallTracker_StallClearedOnLaterProgress(t *testing.T) {
 	pick := &PoolEntry{ChannelID: "ch1", Campaigns: []CampaignRef{{ID: "c1"}}}
 	// Cycle 1: stalls
 	s.SnapshotPick(pick, []twitch.DropCampaign{makeCampaign("c1", "d1", 5, 60, false)})
+	aged(s)
 	s.Apply([]twitch.DropCampaign{makeCampaign("c1", "d1", 5, 60, false)})
 	// Cycle 2: same pick now credits a minute
 	s.SnapshotPick(pick, []twitch.DropCampaign{makeCampaign("c1", "d1", 5, 60, false)})
+	aged(s)
 	s.Apply([]twitch.DropCampaign{makeCampaign("c1", "d1", 6, 60, false)})
 	if _, in := s.ActiveSkipSet()["ch1"]; in {
 		t.Error("stall cooldown not cleared after credit recovery")
@@ -70,6 +74,7 @@ func TestStallTracker_ManualSurvivesProgressRecovery(t *testing.T) {
 	// Now snapshot + credit recovery — manual must survive.
 	pick := &PoolEntry{ChannelID: "ch1", Campaigns: []CampaignRef{{ID: "c1"}}}
 	s.SnapshotPick(pick, []twitch.DropCampaign{makeCampaign("c1", "d1", 5, 60, false)})
+	aged(s)
 	s.Apply([]twitch.DropCampaign{makeCampaign("c1", "d1", 6, 60, false)})
 	if _, in := s.ActiveSkipSet()["ch1"]; !in {
 		t.Error("manual cooldown was cleared by Apply credit recovery — must persist until timeout")
@@ -128,11 +133,79 @@ func TestStallTracker_CompleteUnclaimedTierIsSkipped(t *testing.T) {
 	s := NewStallTracker(nil)
 	pick := &PoolEntry{ChannelID: "ch1", Campaigns: []CampaignRef{{ID: "c1"}}}
 	s.SnapshotPick(pick, camp(74))
+	aged(s)
 	s.Apply(camp(77))
 	if _, in := s.ActiveSkipSet()["ch1"]; in {
 		t.Fatal("tier 2 advanced; the complete unclaimed tier 1 must not count as a stall")
 	}
 	if s.lastPickProgress != 74 {
 		t.Fatalf("baseline must come from tier 2, got %d", s.lastPickProgress)
+	}
+}
+
+// aged moves the snapshot time back past StallMinObservation, standing in
+// for the regular 15-minute cycle between SnapshotPick and Apply.
+func aged(s *StallTracker) {
+	s.lastPickAt = s.lastPickAt.Add(-StallMinObservation - time.Minute)
+}
+
+func TestStallTracker_YoungPickIsDeferred_BaselineKept(t *testing.T) {
+	s := NewStallTracker(nil)
+	pick := &PoolEntry{ChannelID: "ch1", Campaigns: []CampaignRef{{ID: "c1"}}}
+	stuck := []twitch.DropCampaign{makeCampaign("c1", "d1", 100, 120, false)}
+	s.SnapshotPick(pick, stuck)
+	// An extra run seconds later: no credit yet, but far too early to judge.
+	s.Apply(stuck)
+	if _, in := s.ActiveSkipSet()["ch1"]; in {
+		t.Fatal("a pick younger than StallMinObservation must not be put in cooldown")
+	}
+	// The same pick is snapshotted again after that run: baseline must survive.
+	s.SnapshotPick(pick, stuck)
+	if s.lastPickProgress != 100 || !s.deferred {
+		t.Fatalf("baseline must be kept while deferred: progress=%d deferred=%t", s.lastPickProgress, s.deferred)
+	}
+	// Regular cycle after the window: a real stall is still detected.
+	aged(s)
+	s.Apply(stuck)
+	if _, in := s.ActiveSkipSet()["ch1"]; !in {
+		t.Fatal("a pick that stalled over the full window must be put in cooldown")
+	}
+}
+
+// Seen live: tier 4 was claimed and the channel re-picked at 240 minutes.
+// Twitch still reported the full tier a minute later, which triggered another
+// run. No new minute yet, so the only eligible channel got a 30m cooldown.
+func TestStallTracker_ExtraRunAfterClaim_NoCooldown(t *testing.T) {
+	camp := func(min int) []twitch.DropCampaign {
+		return []twitch.DropCampaign{{ID: "c1", Drops: []twitch.TimeBasedDrop{
+			{ID: "t4", CurrentMinutesWatched: 240, RequiredMinutesWatched: 240, IsClaimed: true},
+			{ID: "t5", CurrentMinutesWatched: min, RequiredMinutesWatched: 300},
+		}}}
+	}
+	s := NewStallTracker(nil)
+	pick := &PoolEntry{ChannelID: "ch1", Campaigns: []CampaignRef{{ID: "c1"}}}
+	s.SnapshotPick(pick, camp(240))
+	s.Apply(camp(240))
+	if _, in := s.ActiveSkipSet()["ch1"]; in {
+		t.Fatal("a run right after the claim must not put the channel in cooldown")
+	}
+	s.SnapshotPick(pick, camp(240))
+	aged(s)
+	s.Apply(camp(254))
+	if _, in := s.ActiveSkipSet()["ch1"]; in {
+		t.Fatal("tier 5 was credited, no cooldown expected")
+	}
+}
+
+func TestStallTracker_DeferredThenOtherPick_StartsFresh(t *testing.T) {
+	s := NewStallTracker(nil)
+	a := &PoolEntry{ChannelID: "a", Campaigns: []CampaignRef{{ID: "c1"}}}
+	b := &PoolEntry{ChannelID: "b", Campaigns: []CampaignRef{{ID: "c2"}}}
+	cs := []twitch.DropCampaign{makeCampaign("c1", "d1", 5, 60, false), makeCampaign("c2", "d2", 7, 60, false)}
+	s.SnapshotPick(a, cs)
+	s.Apply(cs) // deferred
+	s.SnapshotPick(b, cs)
+	if s.lastPickChannelID != "b" || s.lastPickProgress != 7 || s.deferred {
+		t.Fatalf("a different pick must replace the baseline: %+v", s)
 	}
 }

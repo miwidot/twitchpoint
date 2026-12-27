@@ -13,6 +13,15 @@ import (
 // before retrying, short enough to recover from temporary Twitch hiccups.
 const StallCooldownDuration = 30 * time.Minute
 
+// StallMinObservation is the minimum time a pick must have been watched
+// before Apply may judge it. ProcessDrops also runs between the regular
+// 15-minute cycles: after a drop was completed or claimed, when a stream
+// goes offline, after a toggle in the UI. Without this window such a run
+// compares progress over a few seconds and sends a perfectly healthy
+// channel into a 30-minute cooldown. A younger pick keeps its baseline,
+// so the window is not restarted by the extra run.
+const StallMinObservation = 10 * time.Minute
+
 // CooldownReason explains why a channel is currently in cooldown. It
 // matters because the stall-recovery path clears cooldowns when a channel
 // credits new minutes — but that recovery must NOT clear cooldowns set
@@ -54,6 +63,10 @@ type StallTracker struct {
 	lastPickChannelID  string
 	lastPickCampaignID string
 	lastPickProgress   int
+	lastPickAt         time.Time
+	// deferred is set when Apply skipped a too-young pick; the next
+	// SnapshotPick of the same channel+campaign then keeps the baseline.
+	deferred bool
 }
 
 // NewStallTracker constructs a StallTracker. log may be nil; if non-nil
@@ -74,9 +87,16 @@ func (s *StallTracker) SnapshotPick(pick *PoolEntry, campaigns []twitch.DropCamp
 		s.lastPickChannelID = ""
 		s.lastPickCampaignID = ""
 		s.lastPickProgress = 0
+		s.deferred = false
 		return
 	}
 	primaryCampID := pick.Campaigns[0].ID
+	if s.deferred && pick.ChannelID == s.lastPickChannelID && primaryCampID == s.lastPickCampaignID {
+		// Apply skipped this pick as too young: keep its baseline and start
+		// time so the observation window keeps running.
+		return
+	}
+	s.deferred = false
 	progress := 0
 	for _, c := range campaigns {
 		if c.ID != primaryCampID {
@@ -98,6 +118,7 @@ func (s *StallTracker) SnapshotPick(pick *PoolEntry, campaigns []twitch.DropCamp
 	s.lastPickChannelID = pick.ChannelID
 	s.lastPickCampaignID = primaryCampID
 	s.lastPickProgress = progress
+	s.lastPickAt = time.Now()
 }
 
 // Apply compares the snapshot against the new inventory. If the
@@ -114,6 +135,16 @@ func (s *StallTracker) Apply(campaigns []twitch.DropCampaign) {
 	if prevChID == "" || prevCampID == "" {
 		return // no previous pick to evaluate
 	}
+	if age := time.Since(s.lastPickAt); age < StallMinObservation {
+		// Too short to judge. Keep the baseline; a later cycle decides.
+		s.deferred = true
+		if s.log != nil {
+			s.log("[Drops/Pool] stall check on %s deferred — pick only %v old (min %v)",
+				prevChID, age.Round(time.Second), StallMinObservation)
+		}
+		return
+	}
+	s.deferred = false
 
 	// Find the previous pick's drop progress in the new inventory.
 	currentProgress := -1
