@@ -2,6 +2,7 @@ package farmer
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/miwi/twitchpoint/internal/drops"
 )
@@ -22,6 +23,25 @@ func (f *Farmer) SetCampaignEnabled(campaignID string, enabled bool) error {
 
 	go f.drops.ProcessDrops()
 	return nil
+}
+
+// SetDropsPreferChannels replaces the ordered list of preferred drop
+// channels and triggers an immediate re-evaluation, so a change takes effect
+// without waiting for the next 15-minute cycle. Returns the stored list.
+func (f *Farmer) SetDropsPreferChannels(channels []string) ([]string, error) {
+	f.cfg.SetDropsPreferChannels(channels)
+	if err := f.cfg.Save(); err != nil {
+		return nil, fmt.Errorf("save config: %w", err)
+	}
+	stored := f.cfg.GetDropsPreferChannels()
+	if len(stored) == 0 {
+		f.addLog("[Drops] Preferred drop channels cleared")
+	} else {
+		f.addLog("[Drops] Preferred drop channels: %s", strings.Join(stored, ", "))
+	}
+
+	go f.drops.ProcessDrops()
+	return stored, nil
 }
 
 // GetActiveDrops returns drop UI rows in display order — public API

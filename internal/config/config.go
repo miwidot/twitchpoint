@@ -47,6 +47,10 @@ type Config struct {
 	CompletedCampaigns []string       `json:"completed_campaigns,omitempty"` // campaign IDs already fully claimed
 	PinnedCampaignID   string         `json:"pinned_campaign_id,omitempty"`  // v1.7.0 (deprecated v1.8.0; ignored by selector but kept for backward compat)
 	GamesToWatch       []string       `json:"games_to_watch,omitempty"`      // v1.8.0 ordered priority list of game names; empty = remaining_time fallback
+	// DropsPreferChannels lists channel logins to pick first for drops, top
+	// wins. Applied after the games_to_watch order and before campaign end
+	// time and viewer count; empty = no preference.
+	DropsPreferChannels []string `json:"drops_prefer_channels,omitempty"`
 	// ClaimedDrops is our own record of drops we have observed as claimed:
 	// drop ID → RFC3339 date of the observation. It exists because Twitch's
 	// data is not a reliable source once a campaign leaves the in-progress
@@ -546,6 +550,61 @@ func (c *Config) SetGamesToWatch(games []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.GamesToWatch = out
+}
+
+// GetDropsPreferChannels returns the ordered list of preferred drop channels
+// (lowercase logins, defensive copy).
+func (c *Config) GetDropsPreferChannels() []string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return normalizeLogins(c.DropsPreferChannels)
+}
+
+// SetDropsPreferChannels replaces the whole list. Accepts plain logins,
+// "@login" and channel URLs; invalid entries and duplicates are dropped.
+func (c *Config) SetDropsPreferChannels(channels []string) {
+	out := normalizeLogins(channels)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.DropsPreferChannels = out
+}
+
+// normalizeLogins turns user input into unique lowercase Twitch logins,
+// keeping the order. Also applied on read, so a hand-edited config.json may
+// contain channel URLs or mixed case.
+func normalizeLogins(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := make(map[string]bool, len(in))
+	for _, raw := range in {
+		l := strings.ToLower(strings.TrimSpace(raw))
+		if i := strings.Index(l, "twitch.tv/"); i >= 0 {
+			l = l[i+len("twitch.tv/"):]
+		}
+		l = strings.TrimPrefix(l, "@")
+		if i := strings.IndexAny(l, "/?#"); i >= 0 {
+			l = l[:i]
+		}
+		if !isValidLogin(l) || seen[l] {
+			continue
+		}
+		seen[l] = true
+		out = append(out, l)
+	}
+	return out
+}
+
+// isValidLogin reports whether s has the shape of a Twitch login
+// (1-25 characters, a-z, 0-9 and underscore).
+func isValidLogin(s string) bool {
+	if len(s) == 0 || len(s) > 25 {
+		return false
+	}
+	for _, r := range s {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // UnmarkCampaignCompleted removes a campaign ID from the completed list.

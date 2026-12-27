@@ -65,6 +65,7 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("/api/claimed", s.handleClaimed)
 	s.mux.HandleFunc("/api/drops/", s.handleDropAction)
 	s.mux.HandleFunc("/api/wanted_games", s.handleWantedGames)
+	s.mux.HandleFunc("/api/drops_prefer_channels", s.handleDropsPreferChannels)
 	s.mux.HandleFunc("/api/games/search", s.handleGamesSearch)
 	s.mux.HandleFunc("/api/settings", s.handleSettings)
 
@@ -578,6 +579,34 @@ func (s *Server) handleWantedGames(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, map[string]interface{}{
 			"games": cfg.GetGamesToWatch(),
 		})
+	default:
+		jsonError(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// handleDropsPreferChannels serves GET (list) and PUT (atomic replace) for
+// the drops_prefer_channels config field. PUT answers with the stored list:
+// input is normalized, so it can differ from what was sent.
+func (s *Server) handleDropsPreferChannels(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		jsonResponse(w, map[string]interface{}{
+			"channels": s.farmer.Config().GetDropsPreferChannels(),
+		})
+	case http.MethodPut:
+		var req struct {
+			Channels []string `json:"channels"`
+		}
+		if err := decodeJSONBody(w, r, &req); err != nil {
+			jsonError(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		stored, err := s.farmer.SetDropsPreferChannels(req.Channels)
+		if err != nil {
+			jsonError(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		jsonResponse(w, map[string]interface{}{"channels": stored})
 	default:
 		jsonError(w, "method not allowed", http.StatusMethodNotAllowed)
 	}

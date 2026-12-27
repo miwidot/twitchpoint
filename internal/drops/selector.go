@@ -286,6 +286,21 @@ func (s *Selector) buildPool(eligible []twitch.DropCampaign) []*PoolEntry {
 		return streams
 	}
 
+	// Preferred channels, resolved directly and at most once per cycle. The
+	// directory lookup only returns the 100 largest streams, so a smaller
+	// preferred channel would otherwise never become a candidate.
+	var preferred []*twitch.ChannelInfo
+	preferredLoaded := false
+	getPreferred := func() []*twitch.ChannelInfo {
+		if !preferredLoaded {
+			preferredLoaded = true
+			if logins := s.cfg.GetDropsPreferChannels(); len(logins) > 0 {
+				preferred = s.streams.GetChannelInfos(logins)
+			}
+		}
+		return preferred
+	}
+
 	byChannel := make(map[string]*PoolEntry) // channelID → entry
 
 	for _, c := range eligible {
@@ -356,7 +371,9 @@ func (s *Selector) buildPool(eligible []twitch.DropCampaign) []*PoolEntry {
 
 		// No allow list — fall back to game-directory drops-enabled streams.
 		streams := getDir(c.GameSlug, c.GameName)
+		inDir := make(map[string]bool, len(streams))
 		for _, st := range streams {
+			inDir[st.BroadcasterID] = true
 			login := strings.ToLower(st.BroadcasterLogin)
 			entry, exists := byChannel[st.BroadcasterID]
 			if !exists {
@@ -367,6 +384,30 @@ func (s *Selector) buildPool(eligible []twitch.DropCampaign) []*PoolEntry {
 					ViewerCount:  st.ViewerCount,
 				}
 				byChannel[st.BroadcasterID] = entry
+			}
+			entry.Campaigns = append(entry.Campaigns, ref)
+		}
+
+		// Preferred channels outside the directory result. Whether they have
+		// drops enabled is not known here; if not, Twitch reports no drop
+		// session and the silent-pick cooldown moves on after a few minutes.
+		for _, info := range getPreferred() {
+			if info == nil || !info.IsLive || inDir[info.ID] || !strings.EqualFold(info.GameName, c.GameName) {
+				continue
+			}
+			entry, exists := byChannel[info.ID]
+			if !exists {
+				display := info.DisplayName
+				if display == "" {
+					display = info.Login
+				}
+				entry = &PoolEntry{
+					ChannelID:    info.ID,
+					ChannelLogin: strings.ToLower(info.Login),
+					DisplayName:  display,
+					ViewerCount:  info.ViewerCount,
+				}
+				byChannel[info.ID] = entry
 			}
 			entry.Campaigns = append(entry.Campaigns, ref)
 		}
@@ -382,8 +423,9 @@ func (s *Selector) buildPool(eligible []twitch.DropCampaign) []*PoolEntry {
 
 // sortPool sorts entries in priority order:
 //  1. wanted_games rank (lower index = higher priority; channels not in wanted go to end)
-//  2. earliest endAt across the channel's campaigns
-//  3. viewer count desc (tie-break)
+//  2. drops_prefer_channels rank (lower index = higher priority; other channels go to end)
+//  3. earliest endAt across the channel's campaigns
+//  4. viewer count desc (tie-break)
 //
 // Empty wanted_games falls back to the v1.7.0 (endAt, viewers) ordering — fully
 // backward compatible. Pin (v1.7.0 PinnedCampaignID) is silently ignored in v1.8.0.
@@ -396,11 +438,18 @@ func (s *Selector) sortPool(pool []*PoolEntry) {
 	useGameSort := len(wanted) > 0
 	notWantedRank := len(wanted)
 
+	preferChannels := s.cfg.GetDropsPreferChannels()
+	preferRanks := make(map[string]int, len(preferChannels))
+	for i, login := range preferChannels {
+		preferRanks[login] = i
+	}
+
 	badgeLast := s.cfg.GetBadgeEmoteLast()
 
 	type cached struct {
-		gameRank int
-		minEnd   time.Time
+		gameRank   int
+		preferRank int
+		minEnd     time.Time
 		// lowPrio: every campaign this channel can credit is badge/emote-only
 		// and the user wants those only as a fallback. Outranks game order so
 		// normal drops win whenever any normal campaign has a live channel.
@@ -410,6 +459,10 @@ func (s *Selector) sortPool(pool []*PoolEntry) {
 	for _, e := range pool {
 		var c cached
 		c.gameRank = notWantedRank
+		c.preferRank = len(preferChannels)
+		if r, ok := preferRanks[strings.ToLower(e.ChannelLogin)]; ok {
+			c.preferRank = r
+		}
 		first := true
 		if badgeLast && len(e.Campaigns) > 0 {
 			c.lowPrio = true
@@ -441,6 +494,9 @@ func (s *Selector) sortPool(pool []*PoolEntry) {
 		}
 		if useGameSort && ki.gameRank != kj.gameRank {
 			return ki.gameRank < kj.gameRank
+		}
+		if ki.preferRank != kj.preferRank {
+			return ki.preferRank < kj.preferRank
 		}
 		if !ki.minEnd.Equal(kj.minEnd) {
 			return ki.minEnd.Before(kj.minEnd)

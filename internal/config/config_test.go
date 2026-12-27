@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -244,5 +245,25 @@ func TestSkipFlagsRoundTripAndDefaultOff(t *testing.T) {
 	}
 	if !got.GetSkipBadgeEmote() || !got.GetSkipSubRewards() {
 		t.Fatal("skip flags did not persist")
+	}
+}
+
+func TestDropsPreferChannelsNormalizesInput(t *testing.T) {
+	c := &Config{}
+	c.SetDropsPreferChannels([]string{
+		" VeryBadSCAV ", "https://www.twitch.tv/Second_One?tt=1", "@third", "verybadscav", "", "not a login", "twitch.tv/",
+	})
+	want := []string{"verybadscav", "second_one", "third"}
+	got := c.GetDropsPreferChannels()
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	got[0] = "changed"
+	if c.GetDropsPreferChannels()[0] != "verybadscav" {
+		t.Error("getter must return a copy")
+	}
+	c.SetDropsPreferChannels(nil)
+	if n := len(c.GetDropsPreferChannels()); n != 0 {
+		t.Errorf("list must be cleared, got %d entries", n)
 	}
 }

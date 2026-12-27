@@ -876,6 +876,17 @@
 
                 <div class="panel">
                     <div class="panel-head">
+                        <div class="panel-title">Preferred Drop Channels<span class="dim">drag to reorder · first live one wins</span></div>
+                    </div>
+                    <ul class="games-list" id="prefer-list"></ul>
+                    <div class="games-add">
+                        <input type="text" id="prefer-input" placeholder="Channel name or twitch.tv link… (Enter to add)" autocomplete="off">
+                        <button class="btn btn-accent" id="prefer-add-btn">Add</button>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-head">
                         <div class="panel-title">Settings<span class="dim">live · takes effect at next inventory cycle</span></div>
                     </div>
                     <div class="settings-row" id="setting-autoclaim-row">
@@ -992,6 +1003,7 @@
             stats: {},
             logs: [],
             wantedGames: [],
+            preferChannels: [],
             claimed: [], // received-drops history, see "Received" tab
             settings: { auto_claim: true, skip_badge_emote: false, badge_emote_last: false, skip_sub_rewards: false },
             suggestions: [],
@@ -1530,6 +1542,7 @@
                     e.dataTransfer.effectAllowed = 'move';
                 });
                 li.addEventListener('dragend', () => {
+                    dragSrc = null;
                     $$('.games-item').forEach(el => el.classList.remove('dragging', 'drag-over'));
                 });
                 li.addEventListener('dragover', (e) => {
@@ -1571,6 +1584,94 @@
                 toast('wanted games updated', 'success');
             } catch (e) { toast(e.message, 'error'); }
         }
+
+        // ─── Render: preferred drop channels ─────────────────────
+        let preferDragSrc = null;
+        function renderPreferChannels() {
+            if (preferDragSrc != null) return; // keep the row being dragged
+            const ul = $('#prefer-list');
+            clear(ul);
+            if (state.preferChannels.length === 0) {
+                ul.appendChild(el('div', { class: 'games-empty', text: 'no preference · picked by campaign end and viewer count' }));
+                return;
+            }
+            state.preferChannels.forEach((c, i) => {
+                const li = el('li', { class: 'games-item', draggable: 'true' },
+                    el('span', { class: 'games-handle', text: '⋮⋮' }),
+                    el('span', { class: 'games-rank', text: String(i+1).padStart(2,'0') }),
+                    el('span', { class: 'games-name', text: c }),
+                    el('button', {
+                        class: 'btn btn-icon btn-danger',
+                        title: 'Remove',
+                        data: { removeChannel: c },
+                        text: '×',
+                    }),
+                );
+                li.addEventListener('dragstart', (e) => {
+                    preferDragSrc = i;
+                    li.classList.add('dragging');
+                    e.dataTransfer.effectAllowed = 'move';
+                });
+                li.addEventListener('dragend', () => {
+                    preferDragSrc = null;
+                    $$('.games-item').forEach(el => el.classList.remove('dragging', 'drag-over'));
+                });
+                li.addEventListener('dragover', (e) => {
+                    if (preferDragSrc == null) return; // a game from the list above
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    $$('.games-item').forEach(el => el.classList.remove('drag-over'));
+                    li.classList.add('drag-over');
+                });
+                li.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    const src = preferDragSrc;
+                    preferDragSrc = null;
+                    if (src == null || src === i) return;
+                    const next = state.preferChannels.slice();
+                    const [moved] = next.splice(src, 1);
+                    next.splice(i, 0, moved);
+                    savePreferChannels(next);
+                });
+                ul.appendChild(li);
+            });
+        }
+        $('#prefer-list').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-remove-channel]');
+            if (!btn) return;
+            savePreferChannels(state.preferChannels.filter(c => c !== btn.dataset.removeChannel));
+        });
+
+        async function savePreferChannels(channels) {
+            try {
+                const r = await fetch('/api/drops_prefer_channels', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ channels }),
+                });
+                const j = await r.json();
+                if (!r.ok) { toast(j.error || 'failed', 'error'); return false; }
+                state.preferChannels = j.channels || [];
+                renderPreferChannels();
+                if (state.preferChannels.length < channels.length) {
+                    toast('not a valid channel name, or already in list', 'error');
+                    return false;
+                }
+                toast('preferred channels updated', 'success');
+                return true;
+            } catch (e) { toast(e.message, 'error'); return false; }
+        }
+
+        async function addPreferChannel() {
+            const input = $('#prefer-input');
+            const name = input.value.trim();
+            if (!name) return;
+            if (await savePreferChannels([...state.preferChannels, name])) input.value = '';
+        }
+        $('#prefer-add-btn').addEventListener('click', addPreferChannel);
+        $('#prefer-input').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); addPreferChannel(); }
+        });
 
         // ─── Wanted games autocomplete ───────────────────────────
         let sugTimer = null;
@@ -1794,12 +1895,13 @@
         // ─── Refresh loop ────────────────────────────────────────
         async function refresh() {
             try {
-                const [stats, channels, drops, logs, wanted, settings, claimed] = await Promise.all([
+                const [stats, channels, drops, logs, wanted, prefer, settings, claimed] = await Promise.all([
                     fetch('/api/stats').then(r => r.json()),
                     fetch('/api/channels').then(r => r.json()),
                     fetch('/api/drops').then(r => r.json()),
                     fetch('/api/logs').then(r => r.json()),
                     fetch('/api/wanted_games').then(r => r.json()),
+                    fetch('/api/drops_prefer_channels').then(r => r.json()),
                     fetch('/api/settings').then(r => r.json()),
                     fetch('/api/claimed').then(r => r.json()),
                 ]);
@@ -1808,6 +1910,7 @@
                 state.drops = drops;
                 state.logs = logs;
                 state.wantedGames = wanted.games || [];
+                state.preferChannels = prefer.channels || [];
                 state.settings = settings;
                 state.claimed = claimed;
 
@@ -1817,6 +1920,7 @@
                 renderDrops();
                 renderLogs();
                 renderWantedGames();
+                renderPreferChannels();
                 renderSettings();
                 renderClaimed();
             } catch (e) {
