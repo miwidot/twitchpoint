@@ -84,6 +84,7 @@ Config file `config.json` is created automatically on first run.
 | `disabled_campaigns` | `[]` | Campaign IDs to skip (managed via TUI Drops tab `Space` or Web UI toggle) |
 | `completed_campaigns` | `[]` | Campaign IDs auto-marked completed (managed automatically) |
 | `games_to_watch` | `[]` | Ordered priority list of game names. Empty = no preference (v1.7.0 behavior); non-empty = wanted games sort first, others tagged `[Auto]` |
+| `drops_prefer_channels` | `[]` | Ordered list of channels to pick first for drops; the first live one wins. Empty = pick by campaign end and viewer count |
 
 ### Priority System
 
@@ -190,7 +191,7 @@ Available at `http://localhost:8080` by default. Same three tabs as the TUI, wit
 ### Tab Contents
 
 - **01 Channels** — Active drop strip (campaign + game + channel + chartreuse progress bar) → Streams table (priority, status, game with drop %, balance, earned, claims; hover row reveals action buttons for priority toggle + remove) → Event log (color-coded by event type) → Stats footer with count-up animations
-- **02 Drops** — Drop Campaigns table (inline enable/disable toggle, `[Auto]` tag for non-wanted_games campaigns, status pills) → Wanted Games (drag-reorder, Twitch-catalog autocomplete) → Settings (placeholder; runtime toggles coming)
+- **02 Drops** — Drop Campaigns table (inline enable/disable toggle, `[Auto]` tag for non-wanted_games campaigns, status pills) → Wanted Games (drag-reorder, Twitch-catalog autocomplete) → Preferred Drop Channels (drag-reorder) → Settings (placeholder; runtime toggles coming)
 - **03 Help** — Keyboard reference, status glyph legend, drops-vs-channel-points pipeline explainer
 
 Auto-refreshes every 5 seconds (parallel fetch of all `/api/*` endpoints).
@@ -213,6 +214,10 @@ Set an ordered list of games you want farmed first. The selector still considers
 
 - **Empty wanted list** → all eligible campaigns run, ordered by `endAt` + viewer count
 - **With entries** → wanted games sort first; non-wanted are tagged `[Auto]` in the UI
+
+### Preferred Drop Channels
+
+An ordered list of channels to watch for drops (Web UI, Drops tab). The first one that is live in the campaign's game is picked, the next one takes over when it goes offline, and it is picked again on the next cycle after it returns. When none is live, selection falls back to campaign end and viewer count. The wanted-games order still comes first, and campaigns limited to certain channels only use those channels.
 
 ### Status Indicators
 
