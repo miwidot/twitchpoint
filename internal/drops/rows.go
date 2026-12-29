@@ -165,15 +165,40 @@ func BuildRows(
 
 	// Twitch can run two different campaigns under one name for the same
 	// game (seen with Rust: a badge-only "Rustmas 2026" next to a six-tier
-	// "Rustmas 2026" that was being farmed). Remember which names have a
-	// regular row, so the IDLE/BLOCKED row of the other one cannot take the
-	// name first and hide the campaign that is actually being watched.
-	regularNames := make(map[string]bool)
+	// "Rustmas 2026" that was being farmed; and with Escape from Tarkov: a
+	// completed ten-drop "Winter Drops" day next to a five-drop one of the
+	// same name). Only one row per name is shown, so decide up front which
+	// campaign gets it: the one closest to being farmed, and the first in the
+	// list when they are equal. Otherwise an IDLE/BLOCKED or COMPLETED one
+	// that happens to come first hides the campaign being watched.
+	//
+	// Same precedence as the status switch below, disabled before completed.
+	rowRank := func(c twitch.DropCampaign) int {
+		switch {
+		case cfg.IsCampaignDisabled(c.ID):
+			return 2
+		case cfg.IsCampaignCompleted(c.ID):
+			return 1
+		case pickedCampaignIDs[c.ID]:
+			return 5
+		case campaignsInPool[c.ID] != nil:
+			return 4
+		default:
+			return 3
+		}
+	}
+	regularRowID := make(map[string]string) // campaign name -> ID that gets the row
+	regularRank := make(map[string]int)
 	for _, c := range campaigns {
-		if shown(c) {
-			if status, _ := blockOf(c); status == "" {
-				regularNames[c.Name] = true
-			}
+		if !shown(c) {
+			continue
+		}
+		if status, _ := blockOf(c); status != "" {
+			continue
+		}
+		if rank := rowRank(c); rank > regularRank[c.Name] {
+			regularRank[c.Name] = rank
+			regularRowID[c.Name] = c.ID
 		}
 	}
 
@@ -191,7 +216,7 @@ func BuildRows(
 				// of hiding non-farmable campaigns entirely.
 				continue
 			}
-			if regularNames[c.Name] || seenBlockedNames[c.Name] {
+			if regularRank[c.Name] > 0 || seenBlockedNames[c.Name] {
 				continue
 			}
 			seenBlockedNames[c.Name] = true
@@ -204,9 +229,9 @@ func BuildRows(
 
 		// Dedup by name: when Twitch returns N copies of the same campaign with
 		// different IDs (each with one allowed channel — typical for streamer-
-		// exclusive drops), show only the first. The selector still considers
-		// all of them; this is purely a UI dedup.
-		if seenWatchableNames[c.Name] {
+		// exclusive drops), show only the one chosen above. The selector still
+		// considers all of them; this is purely a UI dedup.
+		if seenWatchableNames[c.Name] || regularRowID[c.Name] != c.ID {
 			continue
 		}
 		seenWatchableNames[c.Name] = true
