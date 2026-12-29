@@ -54,6 +54,8 @@ func (s *Service) PollProgressOnce() {
 		return
 	}
 	if recentUpdate {
+		// The pick's own campaign is live; a second one it farms may not be.
+		s.refreshStaleRows("")
 		return
 	}
 
@@ -104,6 +106,7 @@ func (s *Service) PollProgressOnce() {
 	progress, done := progressFromSession(pickedCampID, session, owned)
 	if owned {
 		s.ApplyProgressUpdate(progress)
+		s.refreshStaleRows("")
 	} else {
 		// The session's minutes belong to a sibling campaign's drop, not
 		// the pick's: on Rocket League "Drop Rush" the session reported
@@ -114,7 +117,8 @@ func (s *Service) PollProgressOnce() {
 		s.mu.Lock()
 		s.lastProgressUpdate = time.Now()
 		s.mu.Unlock()
-		s.refreshRowFromInventory(pickedCampID, session)
+		s.refreshStaleRows(fmt.Sprintf("session drop %s (%d/%d min) is not part of campaign %s — ignored",
+			session.DropID, session.CurrentMinutesWatched, session.RequiredMinutesWatched, pickedCampID))
 	}
 
 	// When poll says the current drop is at 100%, do TWO things:
@@ -282,9 +286,16 @@ func (s *Service) ApplyProgressUpdate(data twitch.DropProgressData) {
 
 	// Mark the timestamp so PollProgressOnce can skip its GQL call if a
 	// fresh WS event already updated the same data (TDM
-	// minute_almost_done).
+	// minute_almost_done). Only the pick's own campaign counts: minutes of a
+	// second campaign the channel farms say nothing about the first one.
 	if updated {
-		s.lastProgressUpdate = time.Now()
+		if s.rowUpdatedAt == nil {
+			s.rowUpdatedAt = make(map[string]time.Time)
+		}
+		s.rowUpdatedAt[data.CampaignID] = time.Now()
+		if s.currentPickCampID == "" || s.currentPickCampID == data.CampaignID {
+			s.lastProgressUpdate = time.Now()
+		}
 	}
 	s.mu.Unlock()
 
@@ -351,72 +362,100 @@ func (s *Service) LookupCampaignByDropID(dropID string) string {
 	return ""
 }
 
-// refreshRowFromInventory keeps the pick's row live while the session names
-// another campaign's drop. Ignoring those minutes is right, but on its own it
-// leaves the row at the last inventory value until the next 15-minute cycle,
-// so the dashboard shows the pick standing still while it is being credited.
-// One Inventory query a minute gives the real minutes of the drop the row
-// shows (row.DropID); nothing is written when that value isn't available.
-func (s *Service) refreshRowFromInventory(campaignID string, session *twitch.CurrentDropSession) {
+// rowFreshFor is how long a row counts as live after its last update. It is
+// just under the 60s poll interval, so a row without live minutes of its own
+// is read from the inventory on every poll.
+const rowFreshFor = 50 * time.Second
+
+// staleActiveRows returns the campaigns being farmed whose row got no live
+// minutes lately, with the drop each row shows (campaign ID -> drop ID).
+func (s *Service) staleActiveRows() map[string]string {
 	s.mu.RLock()
-	dropID := ""
+	defer s.mu.RUnlock()
+	stale := make(map[string]string)
 	for _, r := range s.activeDrops {
-		if r.CampaignID == campaignID {
-			dropID = r.DropID
-			break
+		if r.Status == "ACTIVE" && r.DropID != "" && time.Since(s.rowUpdatedAt[r.CampaignID]) > rowFreshFor {
+			stale[r.CampaignID] = r.DropID
 		}
 	}
-	s.mu.RUnlock()
+	return stale
+}
 
-	var (
-		p   twitch.DropProgressData
-		ok  bool
-		err error
-		inv *twitch.DropCampaign
-	)
-	if dropID != "" {
-		inv, err = s.gql.GetInventoryCampaign(campaignID)
-		if err == nil {
-			p, ok = liveDropProgress(campaignID, dropID, inv)
+// refreshStaleRows keeps every farmed row live. Twitch's session names one
+// drop per channel, but a channel can farm several campaigns at once, and the
+// session can also name a campaign that isn't farmed at all. Such a row would
+// stand still until the next 15-minute cycle although it is being credited.
+// One Inventory query a minute gives the real minutes for all of them; a row
+// without an inventory value is kept. note is logged in front of the result.
+func (s *Service) refreshStaleRows(note string) {
+	stale := s.staleActiveRows()
+	msg := note
+	if len(stale) > 0 {
+		inv, err := s.gql.GetInventoryInProgress()
+		if err != nil {
+			msg += fmt.Sprintf("; inventory read failed, %d row(s) kept: %v", len(stale), err)
+		} else {
+			msg += s.applyInventoryToRows(stale, inv)
 		}
 	}
-
-	if s.writeLogFile != nil {
-		msg := fmt.Sprintf("[Drops/Poll] session drop %s (%d/%d min) is not part of campaign %s — ignored",
-			session.DropID, session.CurrentMinutesWatched, session.RequiredMinutesWatched, campaignID)
-		switch {
-		case err != nil:
-			msg += fmt.Sprintf("; inventory read failed, row kept: %v", err)
-		case ok:
-			msg += fmt.Sprintf("; inventory: %d/%d", p.CurrentMinutesWatched, p.RequiredMinutesWatched)
-		default:
-			msg += "; no inventory value for the row's drop, row kept"
-		}
-		s.writeLogFile(msg)
-	}
-	if ok {
-		s.ApplyProgressUpdate(p)
+	if note != "" && s.writeLogFile != nil {
+		s.writeLogFile("[Drops/Poll] " + msg)
 	}
 }
 
-// liveDropProgress returns the inventory minutes of one drop of the
-// campaign. It never switches to another drop: the row keeps the drop it
-// was built for until the next inventory cycle rebuilds it.
+// applyInventoryToRows writes the inventory minutes to the given rows and
+// returns a short summary for the log.
+func (s *Service) applyInventoryToRows(rows map[string]string, inv []twitch.DropCampaign) string {
+	summary := ""
+	for i := range inv {
+		dropID, ok := rows[inv[i].ID]
+		if !ok {
+			continue
+		}
+		if p, ok := liveDropProgress(inv[i].ID, dropID, &inv[i]); ok {
+			s.ApplyProgressUpdate(p)
+			summary += fmt.Sprintf("; inventory: %d/%d", p.CurrentMinutesWatched, p.RequiredMinutesWatched)
+		}
+	}
+	if summary == "" {
+		return "; no inventory value for the shown drop, row kept"
+	}
+	return summary
+}
+
+// liveDropProgress returns the inventory minutes of the drop a row shows.
+// Once that drop is full (or claimed) it moves on to the next open one, the
+// one with the fewest required minutes; with nothing left to earn the row
+// keeps its drop until the next inventory cycle rebuilds it.
 func liveDropProgress(campaignID, dropID string, inv *twitch.DropCampaign) (twitch.DropProgressData, bool) {
 	if inv == nil || dropID == "" {
 		return twitch.DropProgressData{}, false
 	}
-	for _, d := range inv.Drops {
+	open := func(d *twitch.TimeBasedDrop) bool {
+		return d.RequiredMinutesWatched > 0 && !d.IsClaimed && !d.IsComplete()
+	}
+	var shown, next *twitch.TimeBasedDrop
+	for i := range inv.Drops {
+		d := &inv.Drops[i]
 		if d.ID == dropID {
-			return twitch.DropProgressData{
-				CampaignID:             campaignID,
-				DropID:                 dropID,
-				CurrentMinutesWatched:  d.CurrentMinutesWatched,
-				RequiredMinutesWatched: d.RequiredMinutesWatched,
-			}, true
+			shown = d
+		}
+		if open(d) && (next == nil || d.RequiredMinutesWatched < next.RequiredMinutesWatched) {
+			next = d
 		}
 	}
-	return twitch.DropProgressData{}, false
+	if shown == nil {
+		return twitch.DropProgressData{}, false
+	}
+	if !open(shown) && next != nil {
+		shown = next
+	}
+	return twitch.DropProgressData{
+		CampaignID:             campaignID,
+		DropID:                 shown.ID,
+		CurrentMinutesWatched:  shown.CurrentMinutesWatched,
+		RequiredMinutesWatched: shown.RequiredMinutesWatched,
+	}, true
 }
 
 func (s *Service) campaignOwnsDrop(campaignID, dropID string) bool {

@@ -3,6 +3,7 @@ package drops
 import (
 	"testing"
 
+	"github.com/miwi/twitchpoint/internal/channels"
 	"github.com/miwi/twitchpoint/internal/config"
 	"github.com/miwi/twitchpoint/internal/twitch"
 )
@@ -69,5 +70,87 @@ func TestLiveDropProgress_RefreshesTheRow(t *testing.T) {
 	assertConsistent(t, row)
 	if row.Progress != 46 || row.Required != 60 || row.DropID != "hammer" || row.DropName != "Polar Bear Hammer" {
 		t.Fatalf("row not refreshed from the inventory: %+v", row)
+	}
+}
+
+// Two campaigns of one channel: Twitch's session names only one drop, so the
+// minutes of the other campaign have to come from the inventory. When the
+// row's drop is full the row moves on to the next open one instead of
+// standing at 240/240 until the next 15-minute cycle.
+func TestLiveDropProgress_FullDropMovesToTheNextOpenOne(t *testing.T) {
+	inv := liveInventory(
+		twitch.TimeBasedDrop{ID: "d600", CurrentMinutesWatched: 246, RequiredMinutesWatched: 600},
+		twitch.TimeBasedDrop{ID: "d240", CurrentMinutesWatched: 240, RequiredMinutesWatched: 240},
+		twitch.TimeBasedDrop{ID: "d300", CurrentMinutesWatched: 246, RequiredMinutesWatched: 300},
+	)
+	if p, ok := liveDropProgress("rustmas", "d240", inv); !ok || p.DropID != "d300" || p.CurrentMinutesWatched != 246 || p.RequiredMinutesWatched != 300 {
+		t.Fatalf("got %+v ok=%v, want d300 246/300", p, ok)
+	}
+	// Nothing left to earn: keep showing the full drop.
+	full := liveInventory(twitch.TimeBasedDrop{ID: "d240", CurrentMinutesWatched: 240, RequiredMinutesWatched: 240})
+	if p, ok := liveDropProgress("rustmas", "d240", full); !ok || p.DropID != "d240" {
+		t.Fatalf("got %+v ok=%v, want d240 kept", p, ok)
+	}
+}
+
+func twoCampaignService() *Service {
+	return &Service{
+		cfg:               &config.Config{},
+		log:               func(string, ...interface{}) {},
+		writeLogFile:      func(string) {},
+		channels:          channels.New(),
+		currentPickID:     "ch1",
+		currentPickCampID: "ten",
+		campaignCache: map[string]twitch.DropCampaign{
+			"ten":  {ID: "ten", Drops: []twitch.TimeBasedDrop{{ID: "t1", RequiredMinutesWatched: 300}}},
+			"five": {ID: "five", Drops: []twitch.TimeBasedDrop{{ID: "f1", RequiredMinutesWatched: 120}}},
+		},
+		activeDrops: []ActiveDrop{
+			{CampaignID: "ten", DropID: "t1", Status: "ACTIVE", Progress: 240, Required: 300},
+			{CampaignID: "five", DropID: "f1", Status: "ACTIVE", Progress: 110, Required: 120},
+			{CampaignID: "old", DropID: "o1", Status: "COMPLETED"},
+		},
+	}
+}
+
+// Live minutes for one of the two campaigns leave only the other one to be
+// read from the inventory, in both directions.
+func TestStaleActiveRows_OnlyTheCampaignWithoutLiveMinutes(t *testing.T) {
+	for _, c := range []struct{ event, drop, stale string }{{"five", "f1", "ten"}, {"ten", "t1", "five"}} {
+		s := twoCampaignService()
+		if got := s.staleActiveRows(); len(got) != 2 {
+			t.Fatalf("before any event both active rows are stale, got %v", got)
+		}
+		s.ApplyProgressUpdate(twitch.DropProgressData{CampaignID: c.event, DropID: c.drop, CurrentMinutesWatched: 111})
+		got := s.staleActiveRows()
+		if len(got) != 1 || got[c.stale] == "" {
+			t.Fatalf("event for %s: want only %s stale, got %v", c.event, c.stale, got)
+		}
+	}
+}
+
+// Only minutes of the pick's own campaign may let the next session poll be
+// skipped; an event for the second campaign must not.
+func TestApplyProgressUpdate_SecondCampaignDoesNotSkipTheSessionPoll(t *testing.T) {
+	s := twoCampaignService()
+	s.ApplyProgressUpdate(twitch.DropProgressData{CampaignID: "five", DropID: "f1", CurrentMinutesWatched: 111})
+	if !s.lastProgressUpdate.IsZero() {
+		t.Fatal("an event for the second campaign counted as progress of the pick")
+	}
+	s.ApplyProgressUpdate(twitch.DropProgressData{CampaignID: "ten", DropID: "t1", CurrentMinutesWatched: 241})
+	if s.lastProgressUpdate.IsZero() {
+		t.Fatal("the pick's own progress was not recorded")
+	}
+}
+
+// One inventory answer updates every stale row it has a value for.
+func TestApplyInventoryToRows(t *testing.T) {
+	s := twoCampaignService()
+	s.applyInventoryToRows(map[string]string{"ten": "t1", "five": "f1"}, []twitch.DropCampaign{
+		{ID: "five", Drops: []twitch.TimeBasedDrop{{ID: "f1", CurrentMinutesWatched: 112, RequiredMinutesWatched: 120}}},
+		{ID: "ten", Drops: []twitch.TimeBasedDrop{{ID: "t1", CurrentMinutesWatched: 247, RequiredMinutesWatched: 300}}},
+	})
+	if s.activeDrops[0].Progress != 247 || s.activeDrops[1].Progress != 112 {
+		t.Fatalf("want 247 and 112, got %+v", s.activeDrops[:2])
 	}
 }
