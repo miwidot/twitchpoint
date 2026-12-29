@@ -607,21 +607,12 @@ func (g *GQLClient) getDropsFromInventory() ([]DropCampaign, map[string]time.Tim
 	return parseInventoryResponse(resp.Data)
 }
 
-// GetInventoryCampaign returns the in-progress inventory entry of one
-// campaign, or nil when the campaign has no progress yet. It is a single
+// GetInventoryInProgress returns the campaigns with progress. It is a single
 // Inventory query without dashboard or details, cheap enough to run once a
-// minute for the picked campaign.
-func (g *GQLClient) GetInventoryCampaign(campaignID string) (*DropCampaign, error) {
+// minute for the campaigns being farmed.
+func (g *GQLClient) GetInventoryInProgress() ([]DropCampaign, error) {
 	campaigns, _, err := g.getDropsFromInventory()
-	if err != nil {
-		return nil, err
-	}
-	for i := range campaigns {
-		if campaigns[i].ID == campaignID {
-			return &campaigns[i], nil
-		}
-	}
-	return nil, nil
+	return campaigns, err
 }
 
 func parseInventoryResponse(data map[string]interface{}) ([]DropCampaign, map[string]time.Time, error) {

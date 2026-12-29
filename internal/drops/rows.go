@@ -1,6 +1,8 @@
 package drops
 
 import (
+	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -166,13 +168,16 @@ func BuildRows(
 	// Twitch can run two different campaigns under one name for the same
 	// game (seen with Rust: a badge-only "Rustmas 2026" next to a six-tier
 	// "Rustmas 2026" that was being farmed; and with Escape from Tarkov: a
-	// completed ten-drop "Winter Drops" day next to a five-drop one of the
-	// same name). Only one row per name is shown, so decide up front which
-	// campaign gets it: the one closest to being farmed, and the first in the
-	// list when they are equal. Otherwise an IDLE/BLOCKED or COMPLETED one
-	// that happens to come first hides the campaign being watched.
+	// ten-drop "Winter Drops" day next to a five-drop one of the same name).
+	// It also returns N copies of one campaign under different IDs, each with
+	// one allowed channel (streamer-exclusive drops), and those should stay
+	// one row. Copies have the same drop ladder, different campaigns do not,
+	// so there is one row per name and ladder. It goes to the campaign
+	// closest to being farmed, and to the first in the list when they are
+	// equal. A campaign being watched always has its own row.
 	//
 	// Same precedence as the status switch below, disabled before completed.
+	const pickedRank = 5
 	rowRank := func(c twitch.DropCampaign) int {
 		switch {
 		case cfg.IsCampaignDisabled(c.ID):
@@ -180,14 +185,15 @@ func BuildRows(
 		case cfg.IsCampaignCompleted(c.ID):
 			return 1
 		case pickedCampaignIDs[c.ID]:
-			return 5
+			return pickedRank
 		case campaignsInPool[c.ID] != nil:
 			return 4
 		default:
 			return 3
 		}
 	}
-	regularRowID := make(map[string]string) // campaign name -> ID that gets the row
+	regularNames := make(map[string]bool)   // names with a regular row, hides their IDLE/BLOCKED ones
+	regularRowID := make(map[string]string) // rowKey -> ID that gets the row
 	regularRank := make(map[string]int)
 	for _, c := range campaigns {
 		if !shown(c) {
@@ -196,15 +202,16 @@ func BuildRows(
 		if status, _ := blockOf(c); status != "" {
 			continue
 		}
-		if rank := rowRank(c); rank > regularRank[c.Name] {
-			regularRank[c.Name] = rank
-			regularRowID[c.Name] = c.ID
+		regularNames[c.Name] = true
+		if key, rank := rowKey(c), rowRank(c); rank > regularRank[key] {
+			regularRank[key] = rank
+			regularRowID[key] = c.ID
 		}
 	}
 
 	queueIdx := 1
-	seenWatchableNames := make(map[string]bool) // dedup sub-only-deduped campaign noise (e.g. 9× "S5 Support ABI Partners")
-	seenBlockedNames := make(map[string]bool)   // same dedup for the IDLE/BLOCKED rows
+	seenIDs := make(map[string]bool)
+	seenBlockedNames := make(map[string]bool) // dedup sub-only campaign noise (e.g. 9× "S5 Support ABI Partners")
 	for _, c := range campaigns {
 		if !shown(c) {
 			continue
@@ -216,7 +223,7 @@ func BuildRows(
 				// of hiding non-farmable campaigns entirely.
 				continue
 			}
-			if regularRank[c.Name] > 0 || seenBlockedNames[c.Name] {
+			if regularNames[c.Name] || seenBlockedNames[c.Name] {
 				continue
 			}
 			seenBlockedNames[c.Name] = true
@@ -227,14 +234,13 @@ func BuildRows(
 			continue
 		}
 
-		// Dedup by name: when Twitch returns N copies of the same campaign with
-		// different IDs (each with one allowed channel — typical for streamer-
-		// exclusive drops), show only the one chosen above. The selector still
-		// considers all of them; this is purely a UI dedup.
-		if seenWatchableNames[c.Name] || regularRowID[c.Name] != c.ID {
+		// Of N copies of one campaign show only the one chosen above, plus any
+		// other that is being watched. The selector still considers all of
+		// them; this is purely a UI dedup.
+		if seenIDs[c.ID] || (regularRowID[rowKey(c)] != c.ID && rowRank(c) != pickedRank) {
 			continue
 		}
-		seenWatchableNames[c.Name] = true
+		seenIDs[c.ID] = true
 
 		row := campaignToRow(c, pinnedID)
 		if useAutoMarker && !wantedSet[strings.ToLower(strings.TrimSpace(c.GameName))] {
@@ -268,6 +274,19 @@ func BuildRows(
 	}
 
 	return active, queued, idle
+}
+
+// rowKey tells copies of one campaign (same name, same drop ladder) from
+// different campaigns that merely share a name.
+func rowKey(c twitch.DropCampaign) string {
+	var ladder []int
+	for _, d := range c.Drops {
+		if d.RequiredMinutesWatched > 0 {
+			ladder = append(ladder, d.RequiredMinutesWatched)
+		}
+	}
+	sort.Ints(ladder)
+	return fmt.Sprint(c.Name, "|", ladder)
 }
 
 // campaignToRow projects a DropCampaign into the ActiveDrop UI shape.
