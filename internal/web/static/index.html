@@ -337,6 +337,7 @@
             position: relative;
             overflow: hidden;
         }
+        .active-drop:has(+ .active-drop) { margin-bottom: 12px; }
         .active-drop::before {
             content: '';
             position: absolute;
@@ -1300,11 +1301,16 @@
         function renderActiveDrop() {
             const host = $('#active-drop-host');
             clear(host);
-            const active = state.drops.find(d => d.status === 'ACTIVE');
-            if (!active) {
+            // One channel can farm several campaigns at once: one block each.
+            const actives = state.drops.filter(d => d.status === 'ACTIVE');
+            if (!actives.length) {
                 host.appendChild(el('div', { class: 'active-drop-empty', text: 'no active drop · waiting for next pick' }));
                 return;
             }
+            for (const active of actives) host.appendChild(activeDropBlock(active));
+        }
+
+        function activeDropBlock(active) {
             const pct = active.required > 0 ? Math.min(100, Math.floor(active.progress * 100 / active.required)) : 0;
             const remaining = active.required > 0 ? Math.max(0, active.required - active.progress) : 0;
 
@@ -1315,6 +1321,9 @@
             }
             titleNode.appendChild(el('span', { class: 'arrow', text: '▸' }));
             titleNode.appendChild(el('span', { class: 'game', text: active.game_name }));
+            if (active.watchable_drops > 0) {
+                titleNode.appendChild(el('span', { class: 'auto-tag', text: active.claimed_drops + '/' + active.watchable_drops + ' received' }));
+            }
 
             const metaNode = el('div', { class: 'active-drop-meta' });
             metaNode.appendChild(document.createTextNode('channel '));
@@ -1324,7 +1333,7 @@
             progressLeft.appendChild(el('strong', { text: String(active.progress) }));
             progressLeft.appendChild(document.createTextNode('/' + active.required + ' min · ' + pct + '%'));
 
-            const wrap = el('div', { class: 'active-drop' },
+            return el('div', { class: 'active-drop' },
                 el('div', { class: 'active-drop-head' }, titleNode, metaNode),
                 el('div', { class: 'progress-bar' },
                     el('div', { class: 'progress-fill', style: 'width:' + pct + '%' })),
@@ -1333,7 +1342,6 @@
                     el('span', { text: remaining + ' min remaining · ' + (active.drop_name || '—') }),
                 ),
             );
-            host.appendChild(wrap);
         }
 
         // ─── Render: drops table ─────────────────────────────────

@@ -94,26 +94,51 @@ func TestBuildRows_IdleRowsStillShownAndDeduped(t *testing.T) {
 }
 
 // Twitch runs a ten-drop and a five-drop "Winter Drops 26/27 day 2" side by
-// side (Escape from Tarkov, December 2026). Once the first one was completed
-// its row took the name, and the UI said COMPLETED while the second one was
-// still being farmed. The order of the list must not matter.
-func TestBuildRows_SameNameCompletedCampaignDoesNotHideFarmedOne(t *testing.T) {
+// side (Escape from Tarkov, December 2026). They are two campaigns, not
+// copies of one, so both get a row, whatever their state and list order.
+func TestBuildRows_SameNameDifferentDropsShowsBoth(t *testing.T) {
 	const name = "Winter Drops 26/27 day 2"
-	cfg := &config.Config{GamesToWatch: []string{"Rust"}, CompletedCampaigns: []string{"done"}}
-	done := rowsCampaign("done", name, farmDrop("d10", 600, 600))
-	farm := rowsCampaign("farm", name, farmDrop("d5", 244, 300))
-	pick := &PoolEntry{ChannelID: "1", ChannelLogin: "huntpremier", Campaigns: []CampaignRef{{ID: "farm"}}}
+	ten := rowsCampaign("ten", name, farmDrop("t1", 246, 300), farmDrop("t2", 246, 600))
+	five := rowsCampaign("five", name, farmDrop("f1", 111, 120), farmDrop("f2", 111, 180))
+	both := &PoolEntry{ChannelID: "1", ChannelLogin: "huntpremier", Campaigns: []CampaignRef{{ID: "ten"}, {ID: "five"}}}
+	onlyTen := &PoolEntry{ChannelID: "2", ChannelLogin: "hutchmf", Campaigns: []CampaignRef{{ID: "ten"}}}
 
-	for _, list := range [][]twitch.DropCampaign{{done, farm}, {farm, done}} {
-		rows := allRows(BuildRows(cfg, list, pick, []*PoolEntry{pick}))
-		if len(rows) != 1 {
-			t.Fatalf("want exactly one row for the name, got %d: %+v", len(rows), rows)
+	cases := map[string]struct {
+		completed []string
+		pick      *PoolEntry
+		want      map[string]string
+	}{
+		"one channel farms both":     {nil, both, map[string]string{"ten": "ACTIVE", "five": "ACTIVE"}},
+		"the other one has to wait":  {nil, onlyTen, map[string]string{"ten": "ACTIVE", "five": "IDLE"}},
+		"the other one is completed": {[]string{"five"}, onlyTen, map[string]string{"ten": "ACTIVE", "five": "COMPLETED"}},
+	}
+	for label, c := range cases {
+		cfg := &config.Config{GamesToWatch: []string{"Rust"}, CompletedCampaigns: c.completed}
+		for _, list := range [][]twitch.DropCampaign{{ten, five}, {five, ten}} {
+			rows := allRows(BuildRows(cfg, list, c.pick, []*PoolEntry{c.pick}))
+			got := map[string]string{}
+			for _, r := range rows {
+				got[r.CampaignID] = r.Status
+			}
+			if len(rows) != 2 || got["ten"] != c.want["ten"] || got["five"] != c.want["five"] {
+				t.Errorf("%s: want %v, got %v (%d rows)", label, c.want, got, len(rows))
+			}
 		}
-		got := rows[0]
-		if got.CampaignID != "farm" || got.Status != "ACTIVE" || got.Progress != 244 || got.Required != 300 {
-			t.Fatalf("want the farmed campaign as ACTIVE 244/300, got id=%s status=%s %d/%d",
-				got.CampaignID, got.Status, got.Progress, got.Required)
-		}
+	}
+}
+
+// Copies of one campaign collapse into one row, but never at the cost of a
+// campaign that is being watched.
+func TestBuildRows_EveryPickedCampaignHasARow(t *testing.T) {
+	cfg := &config.Config{GamesToWatch: []string{"Rust"}}
+	a := rowsCampaign("a", "S5 Support", farmDrop("a1", 5, 60))
+	b := rowsCampaign("b", "S5 Support", farmDrop("b1", 7, 60))
+	other := rowsCampaign("c", "S5 Support", farmDrop("c1", 0, 60))
+	pick := &PoolEntry{ChannelID: "1", ChannelLogin: "x", Campaigns: []CampaignRef{{ID: "a"}, {ID: "b"}}}
+
+	active, queued, idle := BuildRows(cfg, []twitch.DropCampaign{other, a, b}, pick, []*PoolEntry{pick})
+	if len(active) != 2 || len(queued)+len(idle) != 0 {
+		t.Fatalf("want exactly the two picked campaigns, got active=%+v queued=%+v idle=%+v", active, queued, idle)
 	}
 }
 
@@ -169,8 +194,12 @@ func TestBuildRows_SameNamePickWinsAmongRegularRows(t *testing.T) {
 	farm := rowsCampaign("farm", "Rustmas 2026", farmDrop("hammer", 22, 60))
 	pick := &PoolEntry{ChannelID: "1", ChannelLogin: "oilrats", Campaigns: []CampaignRef{{ID: "farm"}}}
 
-	rows := allRows(BuildRows(cfg, []twitch.DropCampaign{other, farm}, pick, []*PoolEntry{pick}))
-	if len(rows) != 1 || rows[0].CampaignID != "farm" {
-		t.Fatalf("want the picked campaign as the row for the name, got %+v", rows)
+	active, _, idle := BuildRows(cfg, []twitch.DropCampaign{other, farm}, pick, []*PoolEntry{pick})
+	if len(active) != 1 || active[0].CampaignID != "farm" || active[0].ChannelLogin != "oilrats" {
+		t.Fatalf("want the picked campaign as ACTIVE on oilrats, got %+v", active)
+	}
+	// Different drop ladders: the other campaign keeps a row of its own.
+	if len(idle) != 1 || idle[0].CampaignID != "other" {
+		t.Fatalf("want the other campaign as IDLE, got %+v", idle)
 	}
 }
