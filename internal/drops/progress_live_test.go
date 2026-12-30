@@ -170,8 +170,39 @@ func TestApplyInventoryToRows(t *testing.T) {
 	s.applyInventoryToRows(map[string]string{"ten": "t1", "five": "f1"}, []twitch.DropCampaign{
 		{ID: "five", Drops: []twitch.TimeBasedDrop{{ID: "f1", CurrentMinutesWatched: 112, RequiredMinutesWatched: 120}}},
 		{ID: "ten", Drops: []twitch.TimeBasedDrop{{ID: "t1", CurrentMinutesWatched: 247, RequiredMinutesWatched: 300}}},
-	})
+	}, time.Now())
 	if s.activeDrops[0].Progress != 247 || s.activeDrops[1].Progress != 112 {
 		t.Fatalf("want 247 and 112, got %+v", s.activeDrops[:2])
+	}
+}
+
+// The inventory query runs outside the mutex. Whatever wrote a row while it
+// was under way is newer than its answer and must survive it.
+func TestApplyInventoryToRows_NewerRowWins(t *testing.T) {
+	inv := []twitch.DropCampaign{
+		{ID: "five", Drops: []twitch.TimeBasedDrop{{ID: "f1", CurrentMinutesWatched: 112, RequiredMinutesWatched: 120}}},
+		{ID: "ten", Drops: []twitch.TimeBasedDrop{{ID: "t1", CurrentMinutesWatched: 247, RequiredMinutesWatched: 300}}},
+	}
+	asOf := time.Now().Add(-time.Second)
+
+	// A progress event moves one row to its next drop: only that row is kept.
+	s := twoCampaignService()
+	rows := s.staleActiveRows()
+	s.ApplyProgressUpdate(twitch.DropProgressData{CampaignID: "five", DropID: "f2", CurrentMinutesWatched: 3, RequiredMinutesWatched: 300})
+	s.applyInventoryToRows(rows, inv, asOf)
+	if r := s.activeDrops[1]; r.DropID != "f2" || r.Progress != 3 || r.Required != 300 {
+		t.Fatalf("newer live update lost: got %s %d/%d, want f2 3/300", r.DropID, r.Progress, r.Required)
+	}
+	if s.activeDrops[0].Progress != 247 {
+		t.Fatalf("the other row must still be refreshed, got %d", s.activeDrops[0].Progress)
+	}
+
+	// An inventory cycle rebuilds all rows: none may be overwritten.
+	s = twoCampaignService()
+	rows = s.staleActiveRows()
+	s.rowsBuiltAt = time.Now()
+	s.applyInventoryToRows(rows, inv, asOf)
+	if s.activeDrops[0].Progress != 240 || s.activeDrops[1].Progress != 110 {
+		t.Fatalf("rebuilt rows overwritten by the older answer: %+v", s.activeDrops[:2])
 	}
 }
