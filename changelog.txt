@@ -1,3 +1,62 @@
+== 2026-12-31 02:11 == Release v2.6.5 ==
+
+Releases what the 01:32 entry put on main (#39, #41 and the logging fix),
+plus the stall-check fix below. Version string 2.6.4 -> 2.6.5 in
+cmd/twitchpoint/main.go (also the single source the Windows installer
+reads its -DVERSION from).
+
+PR #40 by XRay205 — do not judge a pick that was watched for less than
+10 minutes, and compare the baseline with the drop it was taken from.
+
+  internal/drops/stall.go
+    The stall check compares the pick's progress against the snapshot of
+    the last ProcessDrops run. That is written for the regular 15-minute
+    cycle, but ProcessDrops also runs in between: after a drop was
+    completed or claimed, when a stream goes offline, after a toggle in
+    the UI. Such a run compares a few seconds of watch time and put a
+    perfectly healthy channel into a 30-minute cooldown.
+
+    New StallMinObservation (10 min): only the "no credit" verdict waits
+    for it. A deferred pick keeps its baseline and start time when the
+    same channel and campaign are picked again, so the extra runs cannot
+    restart the window and a later cycle still finds a real stall.
+
+    Second part: the baseline was matched by position ("the first drop
+    that is neither claimed nor complete"), so after a tier change the
+    new tier was measured against the previous one's minutes.
+    SnapshotPick now stores the drop ID and Apply looks that same drop up
+    again; a drop that has since been finished or claimed counts as
+    credit, which also means credit is taken at any age and the next
+    snapshot starts fresh on the new tier.
+
+  internal/drops/stall_test.go
+    Seven tests in total for the new behaviour, including the
+    tier-boundary case found in review. The existing assertions are
+    unchanged — the new `aged` helper moves the snapshot time back past
+    the window instead of weakening them.
+
+  Measured on the three deployed accounts before merging: of 43 stall
+  cooldowns across all log files, 22 fired within ten minutes of the
+  pick, the fastest after four to seven seconds, every one of them on a
+  full tier boundary. More than half of all stall cooldowns these
+  accounts ever recorded were this false positive, each costing the
+  channel 30 minutes of being skipped.
+
+  Note on what is NOT active here: the tier-boundary half of the fix
+  closes a latent bug, not an observed one. On these accounts Twitch
+  counts cumulatively across a campaign's tiers (drop A at 60 min ->
+  drop B at 61 min, never a reset to zero), so the old
+  position-based comparison survived by accident. Not one of the 43
+  cooldowns carried the tier-boundary signature. The fix removes the
+  dependency on that undocumented Twitch behaviour rather than fixing
+  current damage.
+
+  Still open, reported back to the author for a follow-up: SnapshotPick
+  takes the first open drop even when it is not earnable yet (time
+  window not started, precondition drop unclaimed). The baseline then
+  sits at 0, never moves, and the channel is called stalled. Same on
+  2.6.4 and earlier; reproduced in a test only, not seen live.
+
 == 2026-12-31 01:32 == Merged: every farmed campaign visible, preferred drop channels ==
 
 Not released yet; sits on main for the next version bump.
