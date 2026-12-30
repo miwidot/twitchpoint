@@ -24,6 +24,7 @@ type CampaignRef struct {
 	ID             string
 	Name           string
 	GameName       string
+	GameID         string
 	EndAt          time.Time
 	RemainingTime  time.Duration
 	IsPinned       bool
@@ -308,6 +309,7 @@ func (s *Selector) buildPool(eligible []twitch.DropCampaign) []*PoolEntry {
 			ID:             c.ID,
 			Name:           c.Name,
 			GameName:       c.GameName,
+			GameID:         c.GameID,
 			EndAt:          c.EndAt,
 			RemainingTime:  time.Until(c.EndAt),
 			IsPinned:       c.ID == pinnedID,
@@ -342,7 +344,7 @@ func (s *Selector) buildPool(eligible []twitch.DropCampaign) []*PoolEntry {
 					continue
 				}
 				// Strict: must actually be streaming the campaign's game
-				if !strings.EqualFold(info.GameName, c.GameName) {
+				if !strings.EqualFold(info.GameName, c.GameName) && !twitch.IsSpecialGame(c.GameID) {
 					continue
 				}
 				login := logins[i]

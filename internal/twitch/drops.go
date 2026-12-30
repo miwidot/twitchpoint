@@ -32,6 +32,14 @@ type DropCampaign struct {
 	HasSubReward bool
 }
 
+// Placeholder categories whose campaigns Twitch credits on any allowed
+// channel, whatever category the stream is actually in.
+var specialGameIDs = map[string]bool{
+	"509663": true, // Special Events
+}
+
+func IsSpecialGame(gameID string) bool { return specialGameIDs[gameID] }
+
 // TimeBasedDrop represents a single drop within a campaign.
 type TimeBasedDrop struct {
 	ID                     string

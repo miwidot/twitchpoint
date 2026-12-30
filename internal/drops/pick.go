@@ -1,6 +1,10 @@
 package drops
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/miwi/twitchpoint/internal/twitch"
+)
 
 // PickGameMatches returns true if the freshly-fetched game equals (case-
 // insensitive) any of the pick's campaign games. Used as a guard before
@@ -8,7 +12,7 @@ import "strings"
 // between selector run and now.
 func PickGameMatches(pick *PoolEntry, currentGame string) bool {
 	for _, c := range pick.Campaigns {
-		if strings.EqualFold(c.GameName, currentGame) {
+		if strings.EqualFold(c.GameName, currentGame) || twitch.IsSpecialGame(c.GameID) {
 			return true
 		}
 	}

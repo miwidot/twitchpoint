@@ -286,9 +286,11 @@ func (s *Service) HandleGameChange(channelID string, data twitch.GameChangeData)
 
 	s.mu.RLock()
 	expectedGame := ""
+	anyGame := false
 	pickedChannelLogin := ""
 	if c, ok := s.campaignCache[pickCampaign]; ok {
 		expectedGame = c.GameName
+		anyGame = twitch.IsSpecialGame(c.GameID)
 	}
 	if ch, ok := s.channels.Get(channelID); ok {
 		pickedChannelLogin = ch.Login
@@ -304,7 +306,7 @@ func (s *Service) HandleGameChange(channelID string, data twitch.GameChangeData)
 	// broadcast_id with same game) or changed title/tags. Without this
 	// refresh, the Watcher keeps sending the old broadcast_id and
 	// Twitch silently drops credit until the next pick cycle.
-	if data.OldGameName == data.NewGameName {
+	if data.OldGameName == data.NewGameName || anyGame {
 		go s.RefreshWatcherBroadcast(channelID, pickedChannelLogin)
 		return
 	}
