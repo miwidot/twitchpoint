@@ -209,3 +209,80 @@ func TestStallTracker_DeferredThenOtherPick_StartsFresh(t *testing.T) {
 		t.Fatalf("a different pick must replace the baseline: %+v", s)
 	}
 }
+
+// twoTier builds a campaign with tier1 (240 min) and tier2 (480 min).
+func twoTier(cur1 int, claimed1 bool, cur2 int) []twitch.DropCampaign {
+	return []twitch.DropCampaign{{
+		ID: "c1",
+		Drops: []twitch.TimeBasedDrop{
+			{ID: "t1", RequiredMinutesWatched: 240, CurrentMinutesWatched: cur1, IsClaimed: claimed1},
+			{ID: "t2", RequiredMinutesWatched: 480, CurrentMinutesWatched: cur2},
+		},
+	}}
+}
+
+// Tiers can count from zero. A baseline that is kept across a tier change must
+// not be compared with the next tier (case from the review of #40).
+func TestStallTracker_DeferredAcrossTierBoundary(t *testing.T) {
+	s := NewStallTracker(func(f string, a ...interface{}) { t.Logf(f, a...) })
+	pick := &PoolEntry{ChannelID: "ch1", Campaigns: []CampaignRef{{ID: "c1"}}}
+
+	// 1. Regular cycle: tier1 nearly full, baseline 239.
+	s.SnapshotPick(pick, twoTier(239, false, 0))
+
+	// 2. Tier1 fills and is claimed -> extra run seconds later.
+	s.Apply(twoTier(240, true, 0))
+	if _, in := s.ActiveSkipSet()["ch1"]; in {
+		t.Fatal("extra run put a healthy channel in cooldown")
+	}
+	// 3. Same channel+campaign picked again.
+	s.SnapshotPick(pick, twoTier(240, true, 0))
+
+	// 4. A full cycle later tier2 has credited 12 minutes. Healthy channel.
+	aged(s)
+	s.Apply(twoTier(240, true, 12))
+	if _, in := s.ActiveSkipSet()["ch1"]; in {
+		t.Fatalf("FALSE STALL: tier2 credited 12 min, baseline was %d", s.lastPickProgress)
+	}
+}
+
+// The same without any extra run: tier1 is finished between two regular cycles.
+func TestStallTracker_TierFinishedBetweenRegularCycles_NoCooldown(t *testing.T) {
+	pick := &PoolEntry{ChannelID: "ch1", Campaigns: []CampaignRef{{ID: "c1"}}}
+	for name, claimed := range map[string]bool{"claimed": true, "complete, not claimed": false} {
+		s := NewStallTracker(nil)
+		s.SnapshotPick(pick, twoTier(235, false, 0))
+		aged(s)
+		s.Apply(twoTier(240, claimed, 10))
+		if _, in := s.ActiveSkipSet()["ch1"]; in {
+			t.Errorf("tier1 %s: finishing it is credit, no cooldown expected", name)
+		}
+	}
+}
+
+// A tier change must not hide a real stall of the next tier.
+func TestStallTracker_StallAfterTierChangeIsDetected(t *testing.T) {
+	s := NewStallTracker(nil)
+	pick := &PoolEntry{ChannelID: "ch1", Campaigns: []CampaignRef{{ID: "c1"}}}
+	s.SnapshotPick(pick, twoTier(239, false, 0))
+	s.Apply(twoTier(240, true, 0))
+	s.SnapshotPick(pick, twoTier(240, true, 0))
+	aged(s)
+	s.Apply(twoTier(240, true, 0))
+	if _, in := s.ActiveSkipSet()["ch1"]; !in {
+		t.Fatal("tier2 credited nothing over the full window, cooldown expected")
+	}
+}
+
+// Credit needs no waiting time: only the "no credit" verdict is deferred, so
+// a young pick that was credited starts over with a fresh baseline.
+func TestStallTracker_YoungPickWithCredit_IsNotDeferred(t *testing.T) {
+	s := NewStallTracker(nil)
+	pick := &PoolEntry{ChannelID: "ch1", Campaigns: []CampaignRef{{ID: "c1"}}}
+	s.SnapshotPick(pick, twoTier(100, false, 0))
+	s.Apply(twoTier(103, false, 0))
+	s.SnapshotPick(pick, twoTier(103, false, 0))
+	if s.deferred || s.lastPickProgress != 103 {
+		t.Fatalf("want a fresh baseline of 103, got progress=%d deferred=%t", s.lastPickProgress, s.deferred)
+	}
+}
