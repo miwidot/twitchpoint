@@ -2,6 +2,7 @@ package drops
 
 import (
 	"testing"
+	"time"
 
 	"github.com/miwi/twitchpoint/internal/channels"
 	"github.com/miwi/twitchpoint/internal/config"
@@ -90,6 +91,26 @@ func TestLiveDropProgress_FullDropMovesToTheNextOpenOne(t *testing.T) {
 	full := liveInventory(twitch.TimeBasedDrop{ID: "d240", CurrentMinutesWatched: 240, RequiredMinutesWatched: 240})
 	if p, ok := liveDropProgress("rustmas", "d240", full); !ok || p.DropID != "d240" {
 		t.Fatalf("got %+v ok=%v, want d240 kept", p, ok)
+	}
+}
+
+// A drop that cannot be earned yet (or any more) must not become the next one:
+// the row would stand at 0/120 while the open drop is being credited.
+func TestLiveDropProgress_FullDropSkipsDropsThatAreNotEarnable(t *testing.T) {
+	full := twitch.TimeBasedDrop{ID: "d240", CurrentMinutesWatched: 240, RequiredMinutesWatched: 240}
+	open := twitch.TimeBasedDrop{ID: "d300", CurrentMinutesWatched: 246, RequiredMinutesWatched: 300}
+	locked := map[string]twitch.TimeBasedDrop{
+		"starts later":       {ID: "x", RequiredMinutesWatched: 120, StartAt: time.Now().Add(time.Hour)},
+		"already over":       {ID: "x", RequiredMinutesWatched: 120, EndAt: time.Now().Add(-time.Hour)},
+		"needs another drop": {ID: "x", RequiredMinutesWatched: 120, PreconditionDrops: []string{"d240"}},
+	}
+	for name, x := range locked {
+		if p, ok := liveDropProgress("rustmas", "d240", liveInventory(x, full, open)); !ok || p.DropID != "d300" {
+			t.Errorf("%s: got %+v ok=%v, want d300", name, p, ok)
+		}
+		if p, ok := liveDropProgress("rustmas", "d240", liveInventory(x, full)); !ok || p.DropID != "d240" {
+			t.Errorf("%s, nothing else open: got %+v ok=%v, want d240 kept", name, p, ok)
+		}
 	}
 }
 

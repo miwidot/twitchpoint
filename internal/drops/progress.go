@@ -424,30 +424,28 @@ func (s *Service) applyInventoryToRows(rows map[string]string, inv []twitch.Drop
 }
 
 // liveDropProgress returns the inventory minutes of the drop a row shows.
-// Once that drop is full (or claimed) it moves on to the next open one, the
-// one with the fewest required minutes; with nothing left to earn the row
-// keeps its drop until the next inventory cycle rebuilds it.
+// Once that drop is full (or claimed) it moves on to the next one that can be
+// earned now, the one with the fewest required minutes; when there is none the
+// row keeps its drop until the next inventory cycle rebuilds it.
 func liveDropProgress(campaignID, dropID string, inv *twitch.DropCampaign) (twitch.DropProgressData, bool) {
 	if inv == nil || dropID == "" {
 		return twitch.DropProgressData{}, false
 	}
-	open := func(d *twitch.TimeBasedDrop) bool {
-		return d.RequiredMinutesWatched > 0 && !d.IsClaimed && !d.IsComplete()
-	}
+	now := time.Now()
 	var shown, next *twitch.TimeBasedDrop
 	for i := range inv.Drops {
 		d := &inv.Drops[i]
 		if d.ID == dropID {
 			shown = d
 		}
-		if open(d) && (next == nil || d.RequiredMinutesWatched < next.RequiredMinutesWatched) {
+		if d.IsEarnable(now, inv.Drops) && !d.IsComplete() && (next == nil || d.RequiredMinutesWatched < next.RequiredMinutesWatched) {
 			next = d
 		}
 	}
 	if shown == nil {
 		return twitch.DropProgressData{}, false
 	}
-	if !open(shown) && next != nil {
+	if (shown.IsClaimed || shown.IsComplete()) && next != nil {
 		shown = next
 	}
 	return twitch.DropProgressData{
