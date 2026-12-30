@@ -1,3 +1,104 @@
+== 2026-12-31 01:32 == Merged: every farmed campaign visible, preferred drop channels ==
+
+Not released yet; sits on main for the next version bump.
+
+PR #39 by XRay205 — show every farmed campaign when several share a name.
+
+  internal/drops/rows.go
+    Closes the case left open by #37: the race among the regular rows.
+    The pre-pass now chooses the representative of a name by rank
+    (picked > queued > idle > disabled > completed), first-in-list on a
+    tie, so a COMPLETED or IDLE campaign can no longer take the row of
+    the one being farmed. On top of that there is now one row per name
+    AND drop ladder: Escape from Tarkov runs two different campaigns per
+    day under one name, and only one of them was visible at all. The
+    ladder (the sorted list of required minutes) separates two real
+    campaigns from the N streamer-exclusive copies of one, which still
+    collapse into a single row.
+
+  internal/drops/progress.go
+    refreshStaleRows replaces refreshRowFromInventory from #38: every
+    farmed row without live minutes of its own is refreshed from ONE
+    Inventory query, not just the pick's. Progress of a second campaign
+    no longer sets lastProgressUpdate, so it cannot make the poll skip
+    the pick's own session. A row whose drop is full moves on to the
+    next drop that IsEarnable reports as earnable now — the time window
+    and unclaimed precondition drops are honoured, so the row cannot
+    stand at 0/120 on a drop that is not open yet.
+
+    The inventory query runs outside the mutex, so a progress event or
+    an inventory cycle can write a row while it is in flight. The
+    refresh remembers when it started (asOf) and drops its answer for a
+    row that was written after that; the check and the write happen
+    under the same lock. Without it a stale answer could put a row back
+    from 3/300 on the next drop to 230/240 on the previous one.
+
+  internal/web/static/index.html
+    The Channels tab shows one progress block per active campaign, each
+    with its "x/y received" count, instead of only the first.
+
+PR #41 by XRay205 — ordered list of preferred drop channels.
+
+  internal/config/config.go
+    New optional config field drops_prefer_channels. Input is
+    normalized on write AND on read, so a hand-edited config.json may
+    contain "@name" or a twitch.tv link: logins are lowercased,
+    deduplicated, and anything that is not a valid login (1-25 chars of
+    a-z, 0-9, underscore) is dropped.
+
+  internal/drops/selector.go
+    sortPool gets one more key between the games_to_watch rank and the
+    campaign end. Preferred channels are resolved with GetChannelInfos
+    instead of the game directory, because the directory only returns
+    the 100 largest streams and a smaller preferred channel would never
+    become a candidate; this costs one extra query per cycle, and only
+    while the list is non-empty and a campaign without an allow list is
+    eligible. Campaigns WITH an allow list can have those channels
+    reordered but never extended — Twitch would not credit a channel
+    outside the list.
+
+  internal/farmer/drops.go, internal/web/server.go
+    GET / PUT /api/drops_prefer_channels, built like /api/wanted_games.
+    PUT answers with the stored list because the input is normalized,
+    and triggers an immediate re-evaluation so a change takes effect
+    without waiting for the 15-minute cycle.
+
+  internal/web/static/index.html
+    "Preferred Drop Channels" panel in the Drops tab, below Wanted
+    Games: add, drag to reorder, remove. dragend now resets dragSrc so
+    a row cannot be dragged from one list into the other.
+
+  Two consequences worth knowing, both intended: the preference ranks
+  ABOVE the campaign end, so a preferred channel can win although
+  another campaign of the same game ends sooner; and whether a
+  preferred channel has drops enabled is not knowable up front, so one
+  that does not is retried every 15 minutes and loses a few minutes
+  each time to the silent-pick check.
+
+Own change — no silent failure in the live refresh.
+
+  internal/drops/progress.go
+    refreshStaleRows only wrote its log line when the caller passed a
+    note, and two of its three call sites pass none — those are the
+    healthy paths that run every minute. The "inventory read failed"
+    message was therefore built and thrown away: a persistently failing
+    inventory read would leave rows standing still with no trace of it
+    anywhere. A failed read is now always written; the successful path
+    stays quiet, since logging it every minute would flood the file log.
+
+Verified: go vet, go test ./internal/... and go test -race
+./internal/drops/ green on each PR, on all three of #39/#40/#41 merged
+together, and on main after the merges.
+
+Note on #40 (not merged): the stall check deferring its judgment on a
+pick younger than 10 minutes keeps the old baseline across a re-pick.
+When the extra ProcessDrops run was caused by a tier being completed
+and claimed — the case the PR targets — the baseline then belongs to
+the previous tier, and the next cycle measures the new tier against it
+("progress stuck at 12/239"). The root cause is that SnapshotPick and
+Apply both track "the first open tier" by position rather than by drop
+ID. Reported back on the PR with a reproducing test.
+
 == 2026-12-18 16:20 == Release v2.6.4 ==
 
 Two dashboard display fixes. Nothing about what the miner farms changes;

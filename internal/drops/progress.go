@@ -2,6 +2,7 @@ package drops
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/miwi/twitchpoint/internal/twitch"
@@ -402,20 +403,27 @@ func (s *Service) staleActiveRows() map[string]string {
 //
 // The query runs outside the mutex, so a progress event or an inventory cycle
 // can write a row in the meantime; asOf keeps the older answer from undoing it.
+//
+// Logging: a successful refresh is only written when the caller passed a note,
+// because the healthy path runs every minute and would flood the file log. A
+// failed inventory read is ALWAYS written — it leaves rows standing still, and
+// without a line there would be no trace of it anywhere.
 func (s *Service) refreshStaleRows(note string) {
 	asOf := time.Now()
 	stale := s.staleActiveRows()
 	msg := note
+	readFailed := false
 	if len(stale) > 0 {
 		inv, err := s.gql.GetInventoryInProgress()
 		if err != nil {
+			readFailed = true
 			msg += fmt.Sprintf("; inventory read failed, %d row(s) kept: %v", len(stale), err)
 		} else {
 			msg += s.applyInventoryToRows(stale, inv, asOf)
 		}
 	}
-	if note != "" && s.writeLogFile != nil {
-		s.writeLogFile("[Drops/Poll] " + msg)
+	if (note != "" || readFailed) && s.writeLogFile != nil {
+		s.writeLogFile("[Drops/Poll] " + strings.TrimPrefix(msg, "; "))
 	}
 }
 
