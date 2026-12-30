@@ -189,6 +189,7 @@ func (s *Service) processOnce() {
 	s.queuedDrops = queued
 	s.idleDrops = idle
 	s.rowUpdatedAt = nil
+	s.rowsBuiltAt = time.Now()
 	s.campaignCache = newCache
 	s.currentPickID, s.currentPickCampID = "", ""
 	if pick != nil {
