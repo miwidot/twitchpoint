@@ -1,3 +1,67 @@
+== 2026-12-31 19:49 == Merged: Special Events campaigns are farmed again (#42) ==
+
+Contributed by 1p0d (Lucca). Channel-restricted campaigns in Twitch's
+"Special Events" category (game ID 509663) were never farmed: they showed
+up as candidates, passed every eligibility check, and then sat at IDLE
+with no block reason until they expired.
+
+Cause: for a campaign with an allow list we keep a live allowed channel
+only when it streams the campaign's own category. "Special Events" is not
+a category anyone streams in -- it is a placeholder Twitch files
+channel-specific campaigns under (subathons, charity events, anniversary
+drops) while the streamer broadcasts in whatever category they are
+actually in. The comparison was therefore "Just Chatting" == "Special
+Events", never held, the only allowed channel was dropped, the pool came
+out empty, and the row stayed IDLE.
+
+Changes:
+- internal/twitch/drops.go: twitch.IsSpecialGame(gameID) over a small
+  table of placeholder category IDs, currently only 509663.
+- internal/drops/selector.go: CampaignRef carries GameID and HasAllowList;
+  buildPool skips the category check for a special game, but still
+  requires the stream to report SOME category (ApplyPick refuses a channel
+  with an empty game ID, and does so without setting a cooldown).
+- internal/drops/pick.go: PickGameMatches does the same, so the pick is
+  not rejected seconds after the selector made it.
+- internal/drops/apply.go: HandleGameChange takes the existing "same game,
+  refresh the watcher's broadcast" path instead of treating a category
+  switch as the streamer leaving the campaign's game. A subathon streamer
+  switches category several times a day; without this the pick would be
+  abandoned at the first switch.
+
+The allow list stays enforced in all three places -- the exemption only
+removes a check that can never pass for a placeholder category. Heartbeats
+are unchanged and keep carrying the stream's actual game.
+
+Verified before merging: game ID 509663 was confirmed against Twitch's own
+GQL (slug "special-events" -> id 509663), not taken from the PR text. The
+bug was reproduced locally by reverting only the three exemptions, which
+fails TestBuildPool_SpecialGameIgnoresStreamCategory with "got []" -- the
+empty pool that produces the IDLE row. gofmt, go vet, all packages and
+-race -count=2 clean on the branch and on main after the rebase.
+
+New tests in internal/drops/special_game_test.go cover both directions:
+the exemption applies to a Special Events campaign with an allow list, and
+does NOT apply to a regular allow-list campaign, to a Special Events
+campaign without an allow list, or to a stream Twitch reports no category
+for.
+
+Deliberately not included (author's call, agreed):
+- IRL (509672). The ID is real -- also confirmed against Twitch's GQL --
+  but no IRL campaign has been available to test, so it stays out of the
+  table. One line to add when someone can confirm one.
+- The preferred-channel path added by #41 (selector.go), which carries its
+  own copy of the category check. It only runs for campaigns WITHOUT an
+  allow list, and there nothing establishes that the channel participates
+  in the campaign at all; exempting it would pool every live preferred
+  channel for such a campaign.
+
+Not released yet; sits on main for the next version bump. No Special
+Events campaign is open on the deployed accounts right now, so the fix
+could not be shown end to end here -- the live evidence is the author's
+own deployment (Ironmouse Subathon 2026, both drops awarded by Twitch) and
+the unit tests are what cover it going forward.
+
 == 2026-12-31 02:11 == Release v2.6.5 ==
 
 Releases what the 01:32 entry put on main (#39, #41 and the logging fix),
