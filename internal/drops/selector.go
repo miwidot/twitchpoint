@@ -28,6 +28,7 @@ type CampaignRef struct {
 	EndAt          time.Time
 	RemainingTime  time.Duration
 	IsPinned       bool
+	HasAllowList   bool
 	BadgeEmoteOnly bool // every reward is a badge/emote (used by the badge_emote_last ordering)
 }
 
@@ -313,6 +314,7 @@ func (s *Selector) buildPool(eligible []twitch.DropCampaign) []*PoolEntry {
 			EndAt:          c.EndAt,
 			RemainingTime:  time.Until(c.EndAt),
 			IsPinned:       c.ID == pinnedID,
+			HasAllowList:   len(c.Channels) > 0,
 			BadgeEmoteOnly: isBadgeEmoteOnly(c),
 		}
 		if c.GameName == "" {

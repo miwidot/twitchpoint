@@ -290,7 +290,7 @@ func (s *Service) HandleGameChange(channelID string, data twitch.GameChangeData)
 	pickedChannelLogin := ""
 	if c, ok := s.campaignCache[pickCampaign]; ok {
 		expectedGame = c.GameName
-		anyGame = twitch.IsSpecialGame(c.GameID)
+		anyGame = twitch.IsSpecialGame(c.GameID) && len(c.Channels) > 0
 	}
 	if ch, ok := s.channels.Get(channelID); ok {
 		pickedChannelLogin = ch.Login

@@ -12,7 +12,7 @@ import (
 // between selector run and now.
 func PickGameMatches(pick *PoolEntry, currentGame string) bool {
 	for _, c := range pick.Campaigns {
-		if strings.EqualFold(c.GameName, currentGame) || twitch.IsSpecialGame(c.GameID) {
+		if strings.EqualFold(c.GameName, currentGame) || (c.HasAllowList && twitch.IsSpecialGame(c.GameID)) {
 			return true
 		}
 	}
