@@ -1,3 +1,29 @@
+== 2026-12-31 19:51 == Release v2.6.6 ==
+
+Releases what the 19:49 entry put on main: the Special Events category fix
+(#42, contributed by 1p0d). Version string 2.6.5 -> 2.6.6 in
+cmd/twitchpoint/main.go (also the single source the Windows installer
+reads its -DVERSION from).
+
+Single change in this release. Channel-restricted campaigns in Twitch's
+"Special Events" placeholder category are farmed again instead of sitting
+at IDLE with no block reason until they expire. See the 19:49 entry for
+the cause, the three places the category check was lifted, and what was
+deliberately left out.
+
+Note on what is NOT covered here: no Special Events campaign is open on
+the deployed accounts, so this release ships a fix that has not run
+end to end on them. The evidence is the contributor's own deployment plus
+the new unit tests, and the category ID 509663 confirmed directly against
+Twitch's GQL. Worth watching the next time a subathon or charity campaign
+with watch-time drops shows up.
+
+Still open: SnapshotPick takes the first open drop of a campaign even when
+it is not earnable yet (time window not started, or a precondition drop
+still unclaimed), so the stall baseline can sit at 0 and never move while
+the channel is called stalled. Reproduced in a test only, not seen live;
+asked XRay205 for it as a follow-up PR on #40.
+
 == 2026-12-31 19:49 == Merged: Special Events campaigns are farmed again (#42) ==
 
 Contributed by 1p0d (Lucca). Channel-restricted campaigns in Twitch's
