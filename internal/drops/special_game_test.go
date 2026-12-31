@@ -45,12 +45,19 @@ func TestBuildPool_RegularACLStillRequiresCategory(t *testing.T) {
 }
 
 func TestPickGameMatches_SpecialGameMatchesAnyCategory(t *testing.T) {
-	special := &PoolEntry{Campaigns: []CampaignRef{{GameName: "Special Events", GameID: "509663"}}}
+	special := &PoolEntry{Campaigns: []CampaignRef{{GameName: "Special Events", GameID: "509663", HasAllowList: true}}}
 	if !PickGameMatches(special, "Watch Your Plastic Duck") {
 		t.Fatal("a Special Events pick was rejected for the stream's actual category")
 	}
 	regular := &PoolEntry{Campaigns: []CampaignRef{{GameName: "Some Game", GameID: "12345"}}}
 	if PickGameMatches(regular, "Watch Your Plastic Duck") {
 		t.Fatal("a regular pick matched an unrelated category")
+	}
+}
+
+func TestPickGameMatches_SpecialGameWithoutAllowListNeedsCategory(t *testing.T) {
+	noACL := &PoolEntry{Campaigns: []CampaignRef{{GameName: "Special Events", GameID: "509663"}}}
+	if PickGameMatches(noACL, "Watch Your Plastic Duck") {
+		t.Fatal("a Special Events campaign without an allow list must still require the category")
 	}
 }
