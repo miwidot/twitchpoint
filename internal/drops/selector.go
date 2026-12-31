@@ -345,8 +345,12 @@ func (s *Selector) buildPool(eligible []twitch.DropCampaign) []*PoolEntry {
 				if info == nil || !info.IsLive {
 					continue
 				}
-				// Strict: must actually be streaming the campaign's game
-				if !strings.EqualFold(info.GameName, c.GameName) && !twitch.IsSpecialGame(c.GameID) {
+				// Strict: must actually be streaming the campaign's game.
+				// A special game is credited in any category, but an empty
+				// one means Twitch reports no category for the stream, and
+				// ApplyPick refuses such a channel without a cooldown.
+				if !strings.EqualFold(info.GameName, c.GameName) &&
+					!(twitch.IsSpecialGame(c.GameID) && info.GameID != "") {
 					continue
 				}
 				login := logins[i]

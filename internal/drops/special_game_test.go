@@ -20,7 +20,7 @@ func subathonCampaign(gameID, gameName string) twitch.DropCampaign {
 
 func ironmouseLiveIn(game string) *fakeStreamSource {
 	return &fakeStreamSource{byLogin: map[string]*twitch.ChannelInfo{
-		"ironmouse": {ID: "1", Login: "ironmouse", DisplayName: "ironmouse", IsLive: true, GameName: game, ViewerCount: 7184},
+		"ironmouse": {ID: "1", Login: "ironmouse", DisplayName: "ironmouse", IsLive: true, GameName: game, GameID: "763600000", ViewerCount: 7184},
 	}}
 }
 
@@ -59,5 +59,18 @@ func TestPickGameMatches_SpecialGameWithoutAllowListNeedsCategory(t *testing.T) 
 	noACL := &PoolEntry{Campaigns: []CampaignRef{{GameName: "Special Events", GameID: "509663"}}}
 	if PickGameMatches(noACL, "Watch Your Plastic Duck") {
 		t.Fatal("a Special Events campaign without an allow list must still require the category")
+	}
+}
+
+func TestBuildPool_SpecialGameStillNeedsAStreamCategory(t *testing.T) {
+	noCategory := &fakeStreamSource{byLogin: map[string]*twitch.ChannelInfo{
+		"ironmouse": {ID: "1", Login: "ironmouse", DisplayName: "ironmouse", IsLive: true, ViewerCount: 7184},
+	}}
+	sel := newSelectorWithStreams(&config.Config{}, noCategory)
+
+	pool := sel.buildPool([]twitch.DropCampaign{subathonCampaign("509663", "Special Events")})
+
+	if len(pool) != 0 {
+		t.Fatalf("a stream Twitch reports no category for cannot be applied, got %+v", pool)
 	}
 }
