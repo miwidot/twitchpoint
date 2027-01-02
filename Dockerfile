@@ -2,7 +2,7 @@
 # --platform=$BUILDPLATFORM keeps the toolchain running natively on the build
 # host; the Go cross-compiler produces the target binary, so no emulation is
 # needed when building for a foreign architecture.
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 
 WORKDIR /app
 
@@ -22,7 +22,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
     go build -ldflags="-s -w" -o twitchpoint ./cmd/twitchpoint
 
 # Runtime stage
-FROM alpine:3.21
+FROM alpine:3.25
 
 RUN apk --no-cache add ca-certificates tzdata
 

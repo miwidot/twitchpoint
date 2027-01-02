@@ -1,3 +1,45 @@
+== 2027-01-02 15:22 == Security: dependency and base-image update ==
+
+govulncheck reported one advisory against the module graph:
+
+  GO-2026-5024 — integer overflow in NewNTUnicodeString
+  golang.org/x/sys@v0.36.0, fixed in v0.44.0, Windows only
+
+Our code does not call the affected symbol ("0 vulnerabilities" in the
+symbol results, the finding was module-level only), but we do ship a
+Windows binary, so the module was updated rather than waved through.
+
+Dependencies:
+- golang.org/x/sys   v0.36.0 -> v0.51.0   (closes GO-2026-5024)
+- golang.org/x/text  v0.23.0 -> v0.45.0   (no advisory; it was simply old)
+- bubbletea          v1.3.10 -> v1.3.11   (patch)
+- lipgloss           v1.1.0  -> v1.1.1    (patch)
+
+Both charm modules print a deprecation notice on `go get` (v1 in favour of
+charm.land/*/v2). That is a major-version migration of the whole TUI, not
+a security matter, and is deliberately NOT part of this update.
+
+Dockerfile (the one in this repository, for building from source):
+- builder golang:1.26-alpine -> golang:1.27-alpine
+- runtime alpine:3.21        -> alpine:3.25
+
+Alpine 3.21 reached the end of its two-year support window; the image was
+last rebuilt 2026-11-08 against 2026-12-16 for 3.25, so it had already
+stopped receiving patches. Go 1.26 is still a maintained branch, but 1.27
+is current and the release binaries are built with 1.27.5 anyway, so the
+source build now matches them.
+
+Verified: govulncheck clean afterwards ("No vulnerabilities found", module
+results included), go vet, all seven packages and -race on internal/drops
+green, and the Dockerfile actually built and run — the image reports
+alpine 3.25.1 and the binary starts.
+
+Not part of this: the remaining ~14 modules with newer versions available
+(charmbracelet/x/*, mattn/*, godbus, xo/terminfo and friends). None carries
+an advisory, and most are indirect; updating them is churn with behaviour
+risk and no security payoff, so they stay where they are until something
+actually needs them.
+
 == 2026-12-31 19:51 == Release v2.6.6 ==
 
 Releases what the 19:49 entry put on main: the Special Events category fix
