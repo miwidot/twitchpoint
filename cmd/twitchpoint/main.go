@@ -17,7 +17,7 @@ import (
 	"github.com/miwi/twitchpoint/internal/web"
 )
 
-const appVersion = "2.6.6"
+const appVersion = "2.6.7"
 
 func main() {
 	web.Version = appVersion

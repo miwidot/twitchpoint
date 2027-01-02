@@ -1,3 +1,27 @@
+== 2027-01-02 15:23 == Release v2.6.7 ==
+
+Security release. Ships what the 15:22 entry put on main: golang.org/x/sys
+updated to v0.51.0, which closes GO-2026-5024 (integer overflow in
+NewNTUnicodeString, Windows only), plus x/text, bubbletea and lipgloss at
+patch level and the container base images. Version string 2.6.6 -> 2.6.7 in
+cmd/twitchpoint/main.go.
+
+No behaviour change in the miner itself — no Go file was touched. Every
+binary is rebuilt against the updated modules, so the Windows build is the
+one that materially changes.
+
+Note for existing deployments: the images that run on the Docker host are
+built from a separate Dockerfile that downloads the published release
+asset instead of compiling, so it has its own base image. That file was
+updated from alpine 3.21 to 3.25 alongside this release; it is not part of
+the repository, so it is recorded here rather than in a commit.
+
+Still open, unchanged from v2.6.6: SnapshotPick takes the first open drop
+of a campaign even when it is not earnable yet (time window not started, or
+a precondition drop still unclaimed), so the stall baseline can sit at 0
+and never move while the channel is reported as stalled. Reproduced in a
+test only, not seen live.
+
 == 2027-01-02 15:22 == Security: dependency and base-image update ==
 
 govulncheck reported one advisory against the module graph:
